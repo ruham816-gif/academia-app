@@ -57,29 +57,49 @@ async function gerarMensalidades(hoje) {
 }
 
 // Decide se hoje é dia de lembrar esta mensalidade
-export function lembrete(m, dia, hoje) {
-  const venc = `${String(m.competencia).slice(0, 7)}-${String(dia).padStart(2, '0')}`;
+const addDias = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+const ddmm = (iso) => iso.slice(8, 10) + '/' + iso.slice(5, 7);
+// Prazo de pagamento: dia do vencimento do mês; quem entrou depois do vencimento tem 5 dias
+export function prazoDe(m, dia) {
+  const comp = String(m.competencia).slice(0, 7);
+  const [y, mo] = comp.split('-').map(Number);
+  const dd = Math.min(dia || 10, new Date(Date.UTC(y, mo, 0)).getUTCDate());
+  const venc = `${comp}-${String(dd).padStart(2, '0')}`;
   const criado = dataBelem(m.criado_em);
+  return { venc, criado, prazo: criado > venc ? addDias(criado, 5) : venc };
+}
+
+// Lembretes: 10 e 5 dias antes do vencimento, no dia do vencimento, no dia seguinte e depois 1 vez por semana
+export function lembrete(m, dia, hoje, bloqueio = false) {
+  const { venc, criado, prazo } = prazoDe(m, dia);
   const mes = MESES[Number(String(m.competencia).slice(5, 7)) - 1];
   const mod = MODN[m.modalidade] || '';
-  if (criado <= venc) {
-    const d = diasEntre(venc, hoje);
-    if (d === -3) return { titulo: 'Mensalidade vence em 3 dias', corpo: `${mod} • A mensalidade de ${mes} vence dia ${dia}. Toque para ver.` };
-    if (d === -1) return { titulo: 'Mensalidade vence amanhã', corpo: `${mod} • A mensalidade de ${mes} vence amanhã, dia ${dia}. Toque para ver.` };
-    if (d === 0) return { titulo: 'Mensalidade vence hoje', corpo: `${mod} • A mensalidade de ${mes} vence hoje. Toque para ver.` };
-    if (d > 0 && (d === 1 || d === 3 || d % 7 === 0)) return { titulo: 'Mensalidade atrasada', corpo: `${mod} • A mensalidade de ${mes} venceu dia ${dia} (${d} dia${d > 1 ? 's' : ''} de atraso). Toque para ver.` };
-    return null;
-  }
-  const d = diasEntre(criado, hoje); // entrou depois do vencimento: lembrete semanal de "em aberto"
-  if (d > 0 && (d === 1 || d % 7 === 0)) return { titulo: 'Mensalidade em aberto', corpo: `${mod} • A mensalidade de ${mes} está em aberto. Toque para ver.` };
+  const d = diasEntre(prazo, hoje); // negativo = faltam dias
+  if (criado <= venc && (d === -10 || d === -5))
+    return { titulo: `Mensalidade vence dia ${ddmm(prazo)}`, corpo: `${mod} • A mensalidade de ${mes} vence dia ${ddmm(prazo)}. Pague pelo app com Pix ou cartão.` };
+  if (criado > venc && d === -4)
+    return { titulo: 'Mensalidade em aberto', corpo: `${mod} • A mensalidade de ${mes} está em aberto. Pague até ${ddmm(prazo)}.` };
+  if (d === 0)
+    return { titulo: 'Mensalidade vence hoje', corpo: bloqueio
+      ? `${mod} • Hoje é o último dia para pagar a mensalidade de ${mes}. Se não for paga hoje, o app será bloqueado amanhã.`
+      : `${mod} • A mensalidade de ${mes} vence hoje. Toque para pagar.` };
+  if (d === 1)
+    return bloqueio
+      ? { titulo: 'App bloqueado', corpo: `${mod} • A mensalidade de ${mes} não foi paga e o app foi bloqueado. Pague pela aba Mensalidade; o app é liberado quando o professor confirmar.` }
+      : { titulo: 'Mensalidade atrasada', corpo: `${mod} • A mensalidade de ${mes} venceu dia ${ddmm(prazo)}. Toque para pagar.` };
+  if (d > 1 && d % 7 === 1)
+    return bloqueio
+      ? { titulo: 'App bloqueado', corpo: `${mod} • Seu app continua bloqueado. A mensalidade de ${mes} está ${d} dias atrasada. Toque para pagar.` }
+      : { titulo: 'Mensalidade atrasada', corpo: `${mod} • A mensalidade de ${mes} está ${d} dias atrasada. Toque para pagar.` };
   return null;
 }
 
 async function rodarLembretes(vapid) {
   const hoje = dataBelem();
   await gerarMensalidades(hoje);
-  const { data: cfgs } = await admin.from('config').select('modalidade,dia_vencimento');
+  const { data: cfgs } = await admin.from('config').select('modalidade,dia_vencimento,bloqueio_atraso');
   const dia = Object.fromEntries((cfgs || []).map(c => [c.modalidade, c.dia_vencimento || 10]));
+  const bloq = Object.fromEntries((cfgs || []).map(c => [c.modalidade, !!c.bloqueio_atraso]));
   const desde = addMeses(hoje.slice(0, 8) + '01', -3);
   const { data: mens } = await admin.from('mensalidades').select('id,aluno_id,modalidade,competencia,criado_em,status').eq('status', 'pendente').gte('competencia', desde);
   const ids = [...new Set((mens || []).map(m => m.aluno_id))];
@@ -92,7 +112,7 @@ async function rodarLembretes(vapid) {
   for (const m of mens || []) {
     const a = alunos[m.aluno_id];
     if (!a || a.status !== 'ativo' || !a.user_id) continue;
-    const msg = lembrete(m, dia[m.modalidade] || 10, hoje);
+    const msg = lembrete(m, dia[m.modalidade] || 10, hoje, bloq[m.modalidade]);
     if (!msg) continue;
     const { error } = await admin.from('notificacoes_log').insert({ chave: `men${m.id}:${hoje}`, user_id: a.user_id });
     if (error) continue; // já avisado hoje
@@ -126,7 +146,11 @@ async function avisoPagamento(user, tipo, mid, vapid) {
     msg = { titulo: 'Seu link de pagamento chegou', corpo: `${mod} • Toque para pagar a mensalidade de ${mes} no cartão.` };
     para = [a.user_id]; marca = String(m.link_pagamento).slice(0, 80);
   } else if (tipo === 'pago_confirmado' && ehResp && m.status === 'pago' && a.user_id) {
-    msg = { titulo: 'Pagamento confirmado', corpo: `${mod} • A mensalidade de ${mes} está paga. Obrigado!` };
+    const { data: cf } = await admin.from('config').select('dia_vencimento,bloqueio_atraso').eq('modalidade', m.modalidade).maybeSingle();
+    const { data: pend } = await admin.from('mensalidades').select('competencia,criado_em').eq('aluno_id', a.id).eq('status', 'pendente');
+    const hojeB = dataBelem();
+    const aindaBloq = !!cf?.bloqueio_atraso && (pend || []).some(p => prazoDe(p, cf.dia_vencimento).prazo < hojeB);
+    msg = { titulo: 'Pagamento confirmado', corpo: `${mod} • A mensalidade de ${mes} está paga. ${cf?.bloqueio_atraso && !aindaBloq ? 'Seu app está liberado. ' : ''}Obrigado!` };
     para = [a.user_id]; marca = String(m.pago_em || '');
   } else if (tipo === 'pago_recusado' && ehResp && m.status === 'pendente' && !m.informado_em && a.user_id) {
     msg = { titulo: 'Pagamento não identificado', corpo: `${mod} • O professor não encontrou o pagamento de ${mes}. Toque para ver.` };

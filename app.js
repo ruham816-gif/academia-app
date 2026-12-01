@@ -172,7 +172,10 @@ async function loadData(){const m=S.mod,D={};const mi=mesIni(),prox=addMes(mi,1)
       qs(sb.rpc('config_aluno',{p_mod:m}),async()=>[await qs(sb.from('config').select('*').eq('modalidade',m).maybeSingle(),null)]).then(r=>D.cfg=(r||[])[0]||null),
       qs(sb.rpc('dados_pix',{p_mod:m}),[]).then(r=>D.pix=(r||[])[0]||null),
       qs(sb.from('checkins').select('*').eq('aluno_id',a).eq('data',hoje()).maybeSingle(),null).then(r=>D.ck=r),
-      qs(sb.rpc('checkins_hoje',{p_mod:m}),0).then(r=>D.ckN=r||0));
+      qs(sb.rpc('checkins_hoje',{p_mod:m}),0).then(r=>D.ckN=r||0),
+      qs(sb.rpc('situacao_aluno',{p_aluno:a}),null).then(r=>D.sit=r||{}),
+      qs(sb.from('avisos_lidos').select('aviso_id').eq('aluno_id',a),[]).then(r=>D.lidos=new Set((r||[]).map(x=>x.aviso_id))),
+      qs(sb.from('alunos_privado').select('*').eq('aluno_id',a).maybeSingle(),null).then(r=>D.priv=r));
   }else{
     L.push(
       q(sb.from('alunos').select('*').eq('modalidade',m).order('nome')).then(r=>D.alunos=r||[]),
@@ -187,9 +190,11 @@ async function loadData(){const m=S.mod,D={};const mi=mesIni(),prox=addMes(mi,1)
       (async()=>{await q(sb.rpc('gerar_mensalidades',{p_mod:m,p_comp:mi}));D.mens=await q(sb.from('mensalidades').select('*').eq('modalidade',m).eq('competencia',mi))||[]})(),
       q(sb.from('mensalidades').select('*').eq('modalidade',m).eq('status','pendente').lt('competencia',mi).order('competencia')).then(r=>D.atr=r||[]),
       qs(sb.from('mensalidades').select('competencia').eq('modalidade',m).order('competencia').limit(1).maybeSingle(),null).then(r=>D.mes0=r?r.competencia:mi),
+      qs(sb.from('alunos_privado').select('aluno_id,cpf,resp_cpf'),[]).then(r=>D.priv=Object.fromEntries((r||[]).map(x=>[x.aluno_id,x]))),
       (S.finMes&&S.finMes!==mi?q(sb.from('mensalidades').select('*').eq('modalidade',m).eq('competencia',S.finMes)).then(r=>D.finRows=r||[]):Promise.resolve()));
   }
   await Promise.all(L);
+  if(S.role!=='aluno'){const ids=(D.avisos||[]).map(v=>v.id);D.lidos=ids.length?await qs(sb.from('avisos_lidos').select('aviso_id,aluno_id,lido_em').in('aviso_id',ids),[]):[]}
   // aluno inativo não conta na mensalidade: só fica o que ele já pagou (dinheiro recebido)
   if(S.role==='resp'&&D.mens&&D.alunos){const at=new Set(D.alunos.filter(a=>a.status==='ativo').map(a=>a.id));D.mens=D.mens.filter(x=>x.status==='pago'||at.has(x.aluno_id));D.atr=(D.atr||[]).filter(x=>at.has(x.aluno_id))}
   S.D=D}
@@ -199,10 +204,21 @@ function ordComp(rows){return rows.filter(s=>s.comps>0).sort((x,y)=>y.pts-x.pts|
 function ordFreq(rows){return rows.filter(s=>s.freq>0).sort((x,y)=>y.freq-x.freq||y.comps-x.comps)}
 function tieWhy(x,y,k){if(k==='comp'){if(x.ouros!==y.ouros)return 'mais ouros';if(x.comps!==y.comps)return 'mais competições';if(x.freq!==y.freq)return 'mais treinos';return null}
   if(x.comps!==y.comps)return 'mais competições';return null}
-function statusMens(row,cfg){const dia=cfg?cfg.dia_vencimento:10;if(row&&row.status==='pago')return 'pago';if(!row)return 'pendente';const t=new Date();
-  const comp=row.competencia;const venc=new Date(+comp.slice(0,4),+comp.slice(5,7)-1,dia,23,59);
-  if(row.criado_em&&new Date(row.criado_em)>venc)return 'pendente'; // entrou depois do vencimento: não conta como atraso neste mês
-  return t>venc?'atrasado':'pendente'}
+// prazo: dia do vencimento do mês; quem entrou depois do vencimento tem 5 dias (igual ao servidor)
+function prazoMens(row,cfg){const dia=(cfg&&cfg.dia_vencimento)||10;const c=row.competencia;const y=+c.slice(0,4),m=+c.slice(5,7);
+  const venc=`${c.slice(0,7)}-${pad(Math.min(dia,new Date(y,m,0).getDate()))}`;const cr=row.criado_em?iso(new Date(row.criado_em)):venc;
+  return cr>venc?iso(new Date(+cr.slice(0,4),+cr.slice(5,7)-1,+cr.slice(8,10)+5)):venc}
+function statusMens(row,cfg){if(row&&row.status==='pago')return 'pago';if(!row)return 'pendente';return hoje()>prazoMens(row,cfg)?'atrasado':'pendente'}
+// professor: aluno com o app bloqueado por atraso
+function bloqueadoLocal(id){const D=S.D,cfg=D.cfg;if(!cfg||!cfg.bloqueio_atraso)return false;return [...(D.mens||[]),...(D.atr||[])].some(m=>m.aluno_id===id&&m.status!=='pago'&&hoje()>prazoMens(m,cfg))}
+/* CPF */
+const soDig=v=>String(v||'').replace(/\D/g,'');
+function cpfValido(v){const c=soDig(v);if(c.length!==11||/^(\d)\1{10}$/.test(c))return false;const dv=n=>{let t=0;for(let i=0;i<n;i++)t+=+c[i]*(n+1-i);const r=(t*10)%11;return r===10?0:r};return dv(9)===+c[9]&&dv(10)===+c[10]}
+const fmtCpf=v=>{const c=soDig(v);return c.length===11?c.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/,'$1.$2.$3-$4'):(v||'')};
+const waLink=t=>{let d=soDig(t);if(!d)return '';if(d.length<=11)d='55'+d;return 'https://wa.me/'+d};
+const avisoNovo=v=>Date.now()-Date.parse(v.criado_em)<30*864e5;
+const naoLidos=()=>{const D=S.D;return S.role==='aluno'?(D.avisos||[]).filter(v=>avisoNovo(v)&&!(D.lidos&&D.lidos.has(v.id))):[]};
+const bloqueado=()=>S.role==='aluno'&&!!(S.D&&S.D.sit&&S.D.sit.bloqueado);
 const contratoOk=(a,cfg)=>!!(a&&a.contrato_aceito_em&&cfg&&a.contrato_versao===cfg.contrato_versao);
 
 /* ---------- peças visuais ---------- */
@@ -316,12 +332,15 @@ function vMat(){const m=S.mat,d=m.d,mod=MODS[S.mod];const menor=d.idade!=null&&d
    <div class="radio mt12"><button class="${d.outro?'':'on'}" onclick="S.mat.d.outro=false;S.mat.d.nome=S.mat.titular||'';render(true)">Para mim</button><button class="${d.outro?'on':''}" onclick="S.mat.d.outro=true;S.mat.d.nome='';render(true)">Para filho(a) / outra pessoa</button></div>
    <label class="lbl">Nome completo do aluno</label><input class="in" id="f_nome" value="${esc(d.outro?d.nome:(d.nome||m.titular||''))}">
    <label class="lbl">Data de nascimento</label><input class="in" id="f_nasc" type="date" value="${esc(d.nasc||'')}" max="${hoje()}">
-   <label class="lbl">Telefone (WhatsApp)</label><input class="in" id="f_tel" inputmode="tel" value="${esc(d.tel||'')}" placeholder="(91) 90000-0000">
+   <label class="lbl">CPF do aluno</label><input class="in" id="f_cpf" inputmode="numeric" value="${esc(d.cpf||'')}" placeholder="000.000.000-00">
+   <label class="lbl">WhatsApp</label><input class="in" id="f_tel" inputmode="tel" value="${esc(d.tel||'')}" placeholder="(91) 90000-0000">
+   <p class="mut tiny mt8">Se o aluno for menor de idade, CPF e WhatsApp dele são opcionais. Os do responsável são pedidos no próximo passo.</p>
    <button class="btn mt16" onclick="matNext()">Continuar</button>`;
   if(m.step===2)body=`<div class="h1">Responsável</div><p class="mut mt8">${esc(first(d.nome))} tem ${d.idade} anos. O responsável aceita o contrato e, normalmente, fica com o acesso ao app.</p>
    <label class="lbl">Nome do responsável</label><input class="in" id="f_resp" value="${esc(d.resp||(d.outro?m.titular||'':''))}">
    <label class="lbl">Parentesco</label><select class="in" id="f_par">${['Mãe','Pai','Avó / Avô','Tio / Tia','Outro'].map(x=>`<option ${d.par===x?'selected':''}>${x}</option>`).join('')}</select>
-   <label class="lbl">Telefone do responsável</label><input class="in" id="f_rtel" inputmode="tel" value="${esc(d.rtel||'')}" placeholder="(91) 90000-0000">
+   <label class="lbl">CPF do responsável</label><input class="in" id="f_rcpf" inputmode="numeric" value="${esc(d.rcpf||'')}" placeholder="000.000.000-00">
+   <label class="lbl">WhatsApp do responsável</label><input class="in" id="f_rtel" inputmode="tel" value="${esc(d.rtel||'')}" placeholder="(91) 90000-0000">
    <button class="btn mt16" onclick="matNext()">Continuar</button>`;
   if(m.step===3)body=`<div class="h1">Contrato</div><p class="mut mt8">Leia com atenção antes de aceitar.</p>
    <div class="contract mt12 ctr-txt">${m.contrato?esc(m.contrato.texto):'<div class="spin"></div>'}</div>
@@ -330,31 +349,37 @@ function vMat(){const m=S.mat,d=m.d,mod=MODS[S.mod];const menor=d.idade!=null&&d
   return `<div class="wrap fade" style="padding-top:calc(20px + env(safe-area-inset-top))"><button class="back" onclick="matBack()">${ic('back')}Voltar</button>
    <div class="steps">${Array.from({length:total},(_,i)=>`<i class="${i<pos?'on':''}"></i>`).join('')}</div>${body}</div>`}
 function matNext(){const m=S.mat,d=m.d;
-  if(m.step===1){d.nome=$('#f_nome').value.trim();d.nasc=$('#f_nasc').value;d.tel=$('#f_tel').value.trim();
-    if(!d.nome||!d.nasc){toast('Preencha nome e data de nascimento',true);return}d.idade=idade(d.nasc);if(d.idade<0||d.idade>110){toast('Confira a data de nascimento',true);return}m.step=d.idade<18?2:3}
-  else if(m.step===2){d.resp=$('#f_resp').value.trim();d.par=$('#f_par').value;d.rtel=$('#f_rtel').value.trim();if(!d.resp){toast('Informe o nome do responsável',true);return}m.step=3}
+  if(m.step===1){d.nome=$('#f_nome').value.trim();d.nasc=$('#f_nasc').value;d.tel=$('#f_tel').value.trim();d.cpf=$('#f_cpf').value.trim();
+    if(!d.nome||!d.nasc){toast('Preencha nome e data de nascimento',true);return}d.idade=idade(d.nasc);if(d.idade<0||d.idade>110){toast('Confira a data de nascimento',true);return}
+    if(d.idade>=18&&!d.cpf){toast('Informe o CPF',true);return}if(d.cpf&&!cpfValido(d.cpf)){toast('CPF inválido. Confira os números.',true);return}
+    if(d.idade>=18&&!d.tel){toast('Informe o WhatsApp',true);return}m.step=d.idade<18?2:3}
+  else if(m.step===2){d.resp=$('#f_resp').value.trim();d.par=$('#f_par').value;d.rtel=$('#f_rtel').value.trim();d.rcpf=$('#f_rcpf').value.trim();if(!d.resp){toast('Informe o nome do responsável',true);return}
+    if(!cpfValido(d.rcpf)){toast('CPF do responsável inválido. Confira os números.',true);return}if(!d.rtel){toast('Informe o WhatsApp do responsável',true);return}m.step=3}
   render()}
 function matBack(){const m=S.mat;if(m.step===1){go({scr:S.ctx&&S.ctx.alunos.some(a=>a.modalidade===S.mod&&a.status==='pendente')?'aguardando':'semvinculo'});return}m.step=m.step===3&&m.d.idade<18?2:1;render()}
 function matEnviar(){if(!$('#f_ace').checked){toast('É preciso aceitar o contrato',true);return}const d=S.mat.d;
-  act(async()=>{await q(sb.rpc('solicitar_matricula',{p_mod:S.mod,p_nome:d.nome,p_nascimento:d.nasc,p_telefone:d.tel||null,p_resp_nome:d.resp||null,p_resp_parentesco:d.par||null,p_resp_telefone:d.rtel||null}));
+  act(async()=>{const id=await q(sb.rpc('solicitar_matricula',{p_mod:S.mod,p_nome:d.nome,p_nascimento:d.nasc,p_telefone:d.tel||null,p_resp_nome:d.resp||null,p_resp_parentesco:d.par||null,p_resp_telefone:d.rtel||null}));
+    const menor=d.idade<18;if(id)await qs(sb.rpc('salvar_dados',{p_aluno:id,p_nome:d.nome,p_nascimento:d.nasc,p_telefone:d.tel||null,p_cpf:soDig(d.cpf)||null,p_resp_nome:menor?d.resp:null,p_resp_telefone:menor?(d.rtel||null):null,p_resp_cpf:menor?soDig(d.rcpf):null}),null);
     await loadCtx();S.scr='aguardando';render();toast('Matrícula enviada!')})}
 
 /* ---------- casca do app ---------- */
-function vApp(){const isAl=S.role==='aluno';
-  const tabs=isAl?[['inicio','Início','home'],['treinos','Treinos','calendar'],['ranking','Ranking','trophy'],['mensal','Mensalidade','card'],['perfil','Perfil','user']]
+function vApp(){const isAl=S.role==='aluno';const blq=bloqueado();if(blq)S.tab='mensal';const nl=isAl?naoLidos().length:0;
+  const tabs=blq?[['mensal','Mensalidade','card']]:isAl?[['inicio','Início','home'],['treinos','Treinos','calendar'],['ranking','Ranking','trophy'],['mensal','Mensalidade','card'],['perfil','Perfil','user']]
    :[['painel','Painel','grid'],['chamada','Chamada','check'],['publicar','Publicar','camera'],['comps','Competições','medal']].concat(S.role==='resp'?[['gestao','Gestão','users']]:[]);
   const fn=(isAl?{inicio:aInicio,treinos:aTreinos,ranking:vRanking,mensal:aMensal,perfil:aPerfil}:{painel:pPainel,chamada:pChamada,publicar:pPublicar,comps:pComps,gestao:pGestao})[S.tab]||(isAl?aInicio:pPainel);
   let body;try{body=fn()}catch(e){console.error(e);body=`<div class="empty">Erro ao montar a tela: ${esc(e.message)}</div>`}
-  return topbar()+`<main class="wrap fade">${body}</main><nav class="nav">${tabs.map(t=>`<button class="${S.tab===t[0]?'on':''}" onclick="go({tab:'${t[0]}',sub:null})">${ic(t[2])}<span>${t[1]}</span></button>`).join('')}</nav>`}
+  return topbar()+`<main class="wrap fade">${body}</main><nav class="nav">${tabs.map(t=>`<button class="${S.tab===t[0]?'on':''}" onclick="go({tab:'${t[0]}',sub:null})">${ic(t[2])}<span>${t[1]}</span>${t[0]==='inicio'&&nl?`<i class="nbadge">${nl}</i>`:''}</button>`).join('')}</nav>`}
 function topbar(){const m=MODS[S.mod],isAl=S.role==='aluno';const ctx=contextos();const alMod=isAl?S.ctx.alunos.filter(a=>a.modalidade===S.mod&&a.status==='ativo'):[];
   const sw=ctx.length>1||alMod.length>1?`<button class="swap" onclick="trocaSheet()">${ic('swap')}Trocar</button>`:'';
-  return `<header class="topbar"><img src="${m.logo}" class="tlogo" alt=""><div class="tt"><b>${m.nome}</b><small>${isAl?(alMod.length>1?esc(first(S.aluno.nome)):'Área do aluno'):S.role==='resp'?'Professor responsável':'Professor auxiliar'}</small></div>${sw}<button class="avatar" onclick="${isAl?"go({tab:'perfil',sub:null})":'contaSheet()'}">${initials(isAl?S.aluno.nome:S.pname)}</button></header>`}
+  return `<header class="topbar"><img src="${m.logo}" class="tlogo" alt=""><div class="tt"><b>${m.nome}</b><small>${isAl?(alMod.length>1?esc(first(S.aluno.nome)):'Área do aluno'):S.role==='resp'?'Professor responsável':'Professor auxiliar'}</small></div>${sw}<button class="avatar" onclick="${isAl?(bloqueado()?'contaAlunoSheet()':"go({tab:'perfil',sub:null})"):'contaSheet()'}">${initials(isAl?S.aluno.nome:S.pname)}</button></header>`}
 function trocaSheet(){const c=S.ctx;const l=[];
   c.papeis.forEach(p=>l.push([p.modalidade,'',MODS[p.modalidade].nome,p.papel==='resp'?'Professor responsável':'Professor auxiliar']));
   c.alunos.filter(a=>a.status==='ativo'&&!c.papeis.some(p=>p.modalidade===a.modalidade)).forEach(a=>l.push([a.modalidade,a.id,MODS[a.modalidade].nome,'Aluno: '+a.nome]));
   openSheet(`<h3>Trocar perfil</h3><p class="mut">Escolha onde quer entrar.</p><div class="mt12">${l.map(x=>{const on=x[0]===S.mod&&(!x[1]||(S.aluno&&S.aluno.id===x[1]));
    return `<button class="li" style="${on?'border-color:var(--acc)':''}" onclick="trocarPara('${x[0]}','${x[1]}')"><img src="${MODS[x[0]].logo}" style="width:34px;height:34px;object-fit:contain" alt=""><div class="grow">${x[2]}<small>${esc(x[3])}</small></div>${on?'<span class="badge b-ok">Atual</span>':ic('chev')}</button>`}).join('')}</div>
    <button class="btn ghost mt12" onclick="closeSheet();go({scr:'escolha'})">${ic('plus')}Matrícula em outra modalidade</button>`)}
+function contaAlunoSheet(){const c=S.ctx;const outros=c.papeis.length+c.alunos.filter(a=>a.status==='ativo').length>1;
+  openSheet(`<h3>${esc(S.aluno.nome)}</h3><p class="mut">${MODS[S.mod].nome}<br>${esc(S.sess.user.email)}</p>${outros?`<button class="btn ghost mt12" onclick="trocaSheet()">${ic('swap')}Trocar perfil</button>`:''}<div class="mt12"><button class="btn danger" onclick="sair()">${ic('logout')}Sair da conta</button></div>`)}
 function contaSheet(){openSheet(`<h3>${esc(S.pname)}</h3><p class="mut">${S.role==='resp'?'Professor responsável':'Professor auxiliar'} • ${MODS[S.mod].nome}<br>${esc(S.sess.user.email)}</p>
   ${instalarCard()}<div class="mt16"><button class="btn danger" onclick="sair()">${ic('logout')}Sair da conta</button></div>`)}
 let deferredPrompt=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e});
@@ -395,13 +420,15 @@ function aInicio(){const D=S.D,a=S.aluno,mi=D.mi;const rc=ordComp(rankRows(D.ran
   return `<div class="hello"><small>Bem-vindo de volta</small><h1 class="h1">Olá, ${esc(first(a.nome))}</h1></div>
   ${!contratoOk(a,D.cfg)?`<button class="warnbox" onclick="go({tab:'perfil',sub:'contrato'})">${ic('alert')}<span><b>Contrato aguardando seu aceite.</b><br>Toque para ler e aceitar.</span></button>`:''}
   ${checkinCard()}
+  ${faltaDados()?`<button class="warnbox" onclick="go({tab:'perfil',sub:'dados'})">${ic('user')}<span><b>Complete seu cadastro</b><br>Falta ${faltaDados()}. Toque para preencher.</span></button>`:''}
   ${notifEstado()==='off'&&LS.get('notif_banner2')!=='x'?`<div class="warnbox" style="border-color:rgba(255,255,255,.15);background:var(--card)">${ic('bell')}<span style="flex:1"><b>Receba os avisos no celular</b><br>Avisos da academia e lembretes de mensalidade.<br><button class="btn sm mt8" onclick="ativarNotif()">Ativar</button> <button class="link" onclick="LS.set('notif_banner2','x');render(true)">Agora não</button></span></div>`:''}
   ${atrA.length?`<button class="warnbox" style="border-color:rgba(255,90,90,.45);background:rgba(255,90,90,.08)" onclick="go({tab:'mensal'})">${ic('alert')}<span><b>${atrA.length} mensalidade${atrA.length>1?'s':''} em atraso (${atrA.map(x=>nomeMes(x.competencia).toLowerCase()).join(', ')}).</b><br>Total ${money(atrA.reduce((t,x)=>t+Number(x.valor),0))}. Toque para pagar.</span></button>`:''}
-  ${mrow&&st!=='pago'&&!mrow.informado_em?`<button class="warnbox" onclick="go({tab:'mensal'})">${ic('money')}<span><b>Mensalidade de ${nomeMes(mi).toLowerCase()} ${st==='atrasado'?'atrasada':'em aberto'}.</b><br>Toque para pagar por Pix ou cartão.</span></button>`:''}
+  ${mrow&&st!=='pago'&&!mrow.informado_em?`<button class="warnbox" onclick="go({tab:'mensal'})">${ic('money')}<span><b>Mensalidade de ${nomeMes(mi).toLowerCase()} ${st==='atrasado'?'atrasada':'em aberto'}.</b><br>${D.sit&&D.sit.bloqueio_ativo&&st!=='atrasado'?`Pague até ${br(prazoMens(mrow,D.cfg)).slice(0,5)} para o app não ser bloqueado.`:'Toque para pagar por Pix ou cartão.'}</span></button>`:''}
   ${mrow&&mrow.link_pagamento&&st!=='pago'&&!mrow.informado_em?`<button class="warnbox" style="border-color:rgba(46,204,113,.4);background:rgba(46,204,113,.08)" onclick="go({tab:'mensal'})">${ic('card')}<span><b>Seu link de pagamento chegou.</b><br>Toque para pagar no cartão.</span></button>`:''}
   ${feedCard(D.feed)}
-  <div class="sec-t">Avisos ${D.avisos.length?`<span class="cnt">${D.avisos.length}</span>`:''}</div>
-  <div>${D.avisos.length?D.avisos.slice(0,5).map(v=>`<div class="aviso">${ic('bell')}<div><p>${esc(v.texto)}</p><small>${esc(v.autor_nome||'')} • ${quando(v.criado_em)}</small></div></div>`).join(''):'<div class="empty">Nenhum aviso no momento.</div>'}</div>
+  <div class="sec-t">Avisos ${naoLidos().length?`<span class="cnt">${naoLidos().length} novo${naoLidos().length>1?'s':''}</span>`:''}</div>
+  <div>${D.avisos.length?[...naoLidos(),...D.avisos.filter(v=>!naoLidos().includes(v)).slice(0,Math.max(0,5-naoLidos().length))].map(v=>{const nov=naoLidos().includes(v);return `<div class="aviso" ${nov?'style="border-color:var(--acc)"':''}>${ic('bell')}<div style="flex:1"><p>${esc(v.texto)}</p><small>${esc(v.autor_nome||'')} • ${quando(v.criado_em)}</small>
+    ${nov?`<div class="mt8"><button class="btn sm" style="width:auto;padding:6px 14px" onclick="marcarLido(${v.id})">${ic('check')}Li</button></div>`:(D.lidos&&D.lidos.has(v.id)?`<small style="display:block;color:var(--ok);margin-top:4px">✓ Lido</small>`:'')}</div></div>`}).join(''):'<div class="empty">Nenhum aviso no momento.</div>'}</div>
   <div class="sec-t">Reis do Tatame <small class="mut">${temAnt?nomeMes(D.ant):nomeMes(mi)+' • parcial'}</small></div>
   <div class="kings">${kc?kingCard('Competição',kc.a.nome,`${kc.pts} pts • ${kc.ouros} ouro${kc.ouros!==1?'s':''}`):kingVazio('Competição')}${kf?kingCard('Frequência',kf.a.nome,kf.freq+' treinos'):kingVazio('Frequência')}</div>
   <button class="race card" onclick="go({tab:'ranking'})"><div><span class="tag live"><i class="dot"></i>Disputa de ${nomeMes(mi).toLowerCase()}</span><p>${pf>=0?`Você está em <b>${pf+1}º</b> na Frequência`:'Treine para entrar no ranking de Frequência'}${pc>=0?` e em <b>${pc+1}º</b> na Competição`:''}.</p></div>${ic('chev')}</button>
@@ -446,7 +473,10 @@ function pagarBloco(row){const D=S.D,pix=D.pix;
 function aMensal(){const D=S.D,a=S.aluno,cfg=D.cfg||{dia_vencimento:10};const mi=D.mi;const row=(D.mens||[]).find(x=>x.competencia===mi);const st=statusMens(row,cfg);
   const label={pago:'Em dia',pendente:'Pendente',atrasado:'Atrasada'}[st];const hist=(D.mens||[]).filter(x=>x.competencia!==mi);
   const atr=hist.filter(x=>x.status!=='pago'&&x.competencia<mi),totAtr=atr.reduce((t,x)=>t+Number(x.valor),0);
+  const blq=bloqueado(),inf=(D.mens||[]).some(x=>x.status!=='pago'&&x.informado_em);
   return `<div class="hello"><small>${MODS[S.mod].nome}</small><h1 class="h1">Mensalidade</h1></div>
+  ${blq?`<div class="card" style="border-color:rgba(255,90,90,.5);background:rgba(255,90,90,.08);margin-bottom:12px"><div class="row">${ic('shield')}<b style="font-size:16px">App bloqueado</b></div><p class="mt8" style="font-size:14px">${inf?'Você informou o pagamento. O app é liberado assim que o professor confirmar o recebimento.':'Sua mensalidade está atrasada. Faça o pagamento abaixo e toque em <b>Já paguei</b>. O app é liberado assim que o professor confirmar.'}</p></div>`:''}
+  ${!blq&&D.sit&&D.sit.bloqueio_ativo&&row&&st==='pendente'?`<div class="info" style="margin:0 0 12px">${ic('info')}<span>Pague até <b>${br(prazoMens(row,cfg))}</b>. Depois disso, o app fica bloqueado até o professor confirmar o pagamento.</span></div>`:''}
   <div class="paycard ${st}"><span class="st" style="color:${st==='pago'?'#4ee28a':st==='pendente'?'#ffcc3d':'#ff7a7a'}">${label}</span><div class="big">${row?money(row.valor):'—'}</div><small class="mut">${nomeMes(mi)}/${mi.slice(0,4)} • vencimento ${pad(cfg.dia_vencimento)}/${mi.slice(5,7)}</small>
   ${!row?`<p class="mut tiny mt8">O valor aparece aqui assim que o professor gerar a mensalidade do mês.</p>`:''}
   ${st==='pago'?`<p class="mt12" style="font-size:14px">Pago${row.metodo?' via <b>'+row.metodo+'</b>':''}${row.pago_em?' em '+br(row.pago_em.slice(0,10)):''}.</p>`:''}</div>
@@ -471,6 +501,9 @@ function jaPaguei(mid){openSheet(`<h3>Já paguei</h3><p class="mut">Avise o prof
   <label class="lbl">Como você pagou?</label><div class="radio" id="jp_m">${['Pix','Cartão'].map((x,i)=>`<button class="${i===0?'on':''}" onclick="document.querySelectorAll('#jp_m button').forEach(b=>b.classList.remove('on'));this.classList.add('on')">${x}</button>`).join('')}</div>
   <button class="btn ok mt16" onclick="informarPag(${mid})">${ic('check')}Avisar o professor</button>`)}
 function informarPag(mid){const met=$('#jp_m .on').textContent;act(async()=>{await q(sb.rpc('informar_pagamento',{p_mensalidade:mid,p_metodo:met}));avisar('pago_informado',mid);closeSheet();await loadData();render(true);toast('Pronto! O professor vai confirmar o recebimento.')})}
+function marcarLido(id){act(async()=>{await q(sb.rpc('marcar_aviso_lido',{p_aviso:id,p_aluno:S.aluno.id}));S.D.lidos.add(id);render(true);toast('Leitura confirmada')})}
+function faltaDados(){const a=S.aluno,p=S.D.priv||{};if(!a)return '';const menor=idade(a.nascimento)!=null&&idade(a.nascimento)<18;
+  if(menor)return p.resp_cpf?'':'o CPF do responsável';return p.cpf?(a.telefone?'':'o WhatsApp'):'o CPF'}
 function fazerCheckin(vai){act(async()=>{await q(sb.rpc('fazer_checkin',{p_aluno:S.aluno.id,p_vai:vai}));await loadData();render(true);toast(vai?'Presença confirmada. Bom treino!':'Tudo bem, até a próxima!')})}
 function checkinCard(){const D=S.D,ck=D.ck,n=D.ckN||0;const dia=dataExt(hoje()).split(',')[0];
   return `<div class="card" style="margin-bottom:12px;border-color:${ck?(ck.vai?'rgba(46,204,113,.4)':'rgba(255,255,255,.12)'):'var(--acc)'}"><div class="row" style="justify-content:space-between"><div><small class="mut">Check-in • ${esc(dia)}</small><div style="font-weight:800;font-size:16px;margin-top:2px">${ck?(ck.vai?'Você confirmou presença no treino de hoje':'Você avisou que não vai hoje'):'Você vai treinar hoje?'}</div></div>${ck&&ck.vai?`<div class="medal" style="background:var(--ok);color:#fff">${ic('check')}</div>`:''}</div>
@@ -481,11 +514,12 @@ function pagarOnline(mid){act(async()=>{const r=await sb.functions.invoke('pagam
   if(r.error){let msg=r.error.message;try{const b=await r.error.context.json();msg=b.erro||msg}catch(e){}throw new Error(msg)}
   const d=r.data||{};if(!d.url)throw new Error(d.erro||'Não foi possível abrir o pagamento.');
   toast('Abrindo a InfinitePay...');setTimeout(()=>{location.href=d.url},300)})}
-function aPerfil(){if(S.sub)return backBar('Perfil')+({grad:aGrad,comp:aComp,contrato:aContrato,redes:aRedes}[S.sub]||aGrad)();
+function aPerfil(){if(S.sub)return backBar('Perfil')+({grad:aGrad,comp:aComp,contrato:aContrato,redes:aRedes,dados:aDados}[S.sub]||aGrad)();
   const a=S.aluno,D=S.D;const pend=(D.comps||[]).filter(c=>c.status==='pendente').length;const ok=contratoOk(a,D.cfg);const ctx=contextos();
   return `<div class="card prof-h"><div class="av">${initials(a.nome)}</div><h2>${esc(a.nome)}</h2><small class="mut">${MODS[S.mod].nome}${a.aluno_desde?' • aluno desde '+br(a.aluno_desde).slice(3):''}</small>${belt(S.mod,a.faixa,a.grau,230)}<b>${faixaNome(S.mod,a.faixa,a.grau)}</b>
   ${a.resp_nome?`<p class="mut tiny mt8">Responsável: ${esc(a.resp_nome)} • Acesso ao app: ${a.acesso==='responsavel'?'responsável':'próprio aluno'}</p>`:''}</div>
   <div class="menu mt12">
+   <button class="li" onclick="go({sub:'dados'})">${ic('user')}<div class="grow">Meus dados<small>Nome, CPF, nascimento e WhatsApp</small></div>${faltaDados()?'<span class="badge b-warn">Incompleto</span>':''}${ic('chev')}</button>
    <button class="li" onclick="go({sub:'grad'})">${ic('belt')}<div class="grow">Minha graduação<small>${faixaNome(S.mod,a.faixa,a.grau)}</small></div>${ic('chev')}</button>
    <button class="li" onclick="go({sub:'comp'})">${ic('medal')}<div class="grow">Minhas competições<small>Resultados e envio de novos</small></div>${pend?`<span class="badge b-warn">${pend} aguardando</span>`:''}${ic('chev')}</button>
    <button class="li" onclick="go({sub:'contrato'})">${ic('file')}<div class="grow">Contrato<small>${ok?'Aceito em '+dataHora(a.contrato_aceito_em):'Aguardando seu aceite'}</small></div>${ok?'':'<span class="badge b-warn">Pendente</span>'}${ic('chev')}</button>
@@ -494,6 +528,30 @@ function aPerfil(){if(S.sub)return backBar('Perfil')+({grad:aGrad,comp:aComp,con
    <button class="li" onclick="go({scr:'escolha'})">${ic('plus')}<div class="grow">Matrícula em outra modalidade</div>${ic('chev')}</button>
    <button class="li" onclick="sair()">${ic('logout')}<div class="grow">Sair<small>${esc(S.sess.user.email)}</small></div></button>
   </div>${notifCard()}${notifEstado()==='on'?`<div class="li mt12">${ic('bell')}<div class="grow">Notificações ativadas<small>Você recebe os avisos da academia e de mensalidade</small></div><span class="badge b-ok">Ativas</span></div>`:''}${instalarCard()}`}
+// formulário de dados pessoais (aluno e professor usam o mesmo)
+function formDados(a,p){p=p||{};const menor=idade(a.nascimento)!=null&&idade(a.nascimento)<18;const temResp=menor||!!a.resp_nome;
+  return `<label class="lbl">Nome completo do aluno</label><input class="in" id="d_nome" autocomplete="name" value="${esc(a.nome||'')}">
+  <label class="lbl">CPF do aluno${menor?' (se tiver)':''}</label><input class="in" id="d_cpf" inputmode="numeric" placeholder="000.000.000-00" value="${esc(fmtCpf(p.cpf||''))}">
+  <label class="lbl">Data de nascimento</label><input class="in" id="d_nasc" type="date" max="${hoje()}" value="${esc(a.nascimento||'')}">
+  <label class="lbl">WhatsApp${menor?' do aluno (se tiver)':''}</label><input class="in" id="d_tel" inputmode="tel" placeholder="(91) 90000-0000" value="${esc(a.telefone||'')}">
+  ${temResp?`<div class="sec-t" style="margin-top:18px">Responsável</div>
+  <label class="lbl" style="margin-top:0">Nome do responsável</label><input class="in" id="d_rnome" value="${esc(a.resp_nome||'')}">
+  <label class="lbl">CPF do responsável</label><input class="in" id="d_rcpf" inputmode="numeric" placeholder="000.000.000-00" value="${esc(fmtCpf(p.resp_cpf||''))}">
+  <label class="lbl">WhatsApp do responsável</label><input class="in" id="d_rtel" inputmode="tel" placeholder="(91) 90000-0000" value="${esc(a.resp_telefone||'')}">`:''}`}
+function lerDados(id){const v=k=>(($('#'+k)||{}).value||'').trim();const d={p_aluno:id,p_nome:v('d_nome'),p_nascimento:v('d_nasc'),p_telefone:v('d_tel')||null,p_cpf:soDig(v('d_cpf'))||null,
+  p_resp_nome:v('d_rnome')||null,p_resp_telefone:v('d_rtel')||null,p_resp_cpf:soDig(v('d_rcpf'))||null};
+  if(!d.p_nome||!d.p_nascimento){toast('Preencha nome e data de nascimento',true);return null}
+  const menor=idade(d.p_nascimento)<18;
+  if(d.p_cpf&&!cpfValido(d.p_cpf)){toast('CPF do aluno inválido. Confira os números.',true);return null}
+  if(!menor&&!d.p_cpf){toast('Informe o CPF',true);return null}
+  if(!menor&&!d.p_telefone){toast('Informe o WhatsApp',true);return null}
+  if(menor&&$('#d_rnome')){if(!d.p_resp_nome){toast('Informe o nome do responsável',true);return null}if(!d.p_resp_cpf||!cpfValido(d.p_resp_cpf)){toast('CPF do responsável inválido. Confira os números.',true);return null}}
+  if(d.p_resp_cpf&&!cpfValido(d.p_resp_cpf)){toast('CPF do responsável inválido. Confira os números.',true);return null}
+  return d}
+function aDados(){const a=S.aluno;return `<div class="h1 mt8">Meus dados</div><p class="mut mt8">Confira e corrija se algo estiver errado. Só você e o professor responsável veem estes dados.</p>
+  ${formDados(a,S.D.priv)}<label class="lbl">E-mail de acesso</label><input class="in" value="${esc(S.sess.user.email)}" disabled style="opacity:.6">
+  <button class="btn mt16" onclick="salvarMeusDados()">${ic('check')}Salvar</button>`}
+function salvarMeusDados(){const d=lerDados(S.aluno.id);if(!d)return;act(async()=>{await q(sb.rpc('salvar_dados',d));await loadData();S.sub=null;render(true);toast('Dados salvos')})}
 function aGrad(){const a=S.aluno,g=S.D.grads||[];return `<div class="card prof-h"><small class="mut">Faixa atual</small>${belt(S.mod,a.faixa,a.grau,260)}<h2>${faixaNome(S.mod,a.faixa,a.grau)}</h2></div>
   <div class="sec-t">Histórico</div>${g.length?`<div class="card"><div class="tl">${[...g].reverse().map(h=>`<div><b>${faixaNome(S.mod,h.faixa,h.grau)}</b><br><small>${br(h.data)}</small></div>`).join('')}</div>`:'<div class="empty">Sem histórico ainda.</div>'}
   <div class="info">${ic('info')}<span>A graduação é atualizada somente pelo professor responsável.</span></div>`}
@@ -553,7 +611,7 @@ function pChamada(){const D=S.D;if(!S.chData)S.chData=hoje();const d=S.chData;
   <label class="lbl">Data do treino</label><input class="in sm" type="date" value="${d}" min="${D.mi}" max="${hoje()}" onchange="S.chData=this.value;S.ch=null;render(true)">
   <div class="gap8 mt12"><button class="btn sm ghost" onclick="chTodos(true)">Marcar todos</button><button class="btn sm ghost" onclick="chTodos(false)">Limpar</button></div>
   <p class="mut tiny mt12">Check-in: <b style="color:var(--ok)">${vai} vão</b> • <b style="color:#ff7a7a">${nao} não vão</b> • ${at.length-vai-nao} sem resposta${!salva&&vai?'<br>Quem confirmou já vem marcado. Ajuste no fim da aula e salve.':''}</p></div>
-  <div class="mt12">${at.length?at.map(a=>`<button class="rowch ${S.ch.has(a.id)?'on':''}" id="ch-${a.id}" onclick="tg('${a.id}')"><div class="av">${initials(a.nome)}</div><div class="grow">${esc(a.nome)}<small>${bdot(S.mod,a.faixa)}${faixaNome(S.mod,a.faixa,a.grau)} • ${nMes(a.id)} no mês${ckOf(a.id)?(ckOf(a.id).vai?' • <b style="color:var(--ok)">confirmou</b>':' • <b style="color:#ff7a7a">não vai</b>'):''}</small></div><div class="ck">${ic('check')}</div></button>`).join(''):'<div class="empty">Nenhum aluno ativo ainda.</div>'}</div>
+  <div class="mt12">${at.length?at.map(a=>`<button class="rowch ${S.ch.has(a.id)?'on':''}" id="ch-${a.id}" onclick="tg('${a.id}')"><div class="av">${initials(a.nome)}</div><div class="grow">${esc(a.nome)}<small>${bdot(S.mod,a.faixa)}${faixaNome(S.mod,a.faixa,a.grau)} • ${nMes(a.id)} no mês${ckOf(a.id)?(ckOf(a.id).vai?' • <b style="color:var(--ok)">confirmou</b>':' • <b style="color:#ff7a7a">não vai</b>'):''}${S.role==='resp'&&bloqueadoLocal(a.id)?' • <b style="color:#ff7a7a">bloqueado</b>':''}</small></div><div class="ck">${ic('check')}</div></button>`).join(''):'<div class="empty">Nenhum aluno ativo ainda.</div>'}</div>
   ${at.length?`<div class="sticky"><button class="btn" onclick="salvarChamada()">${ic('check')}Salvar chamada</button></div>`:''}`}
 function tg(id){S.ch.has(id)?S.ch.delete(id):S.ch.add(id);document.getElementById('ch-'+id).classList.toggle('on');$('#chc').textContent=S.ch.size}
 function chTodos(v){S.ch=new Set(v?ativos().map(a=>a.id):[]);render(true)}
@@ -574,7 +632,7 @@ function pPublicar(){const D=S.D;const img=S.newImg;
   <textarea class="in" id="avtxt" placeholder="Ex.: Não haverá treino no feriado."></textarea>
   <button class="btn mt8" onclick="publicarAviso()">${ic('bell')}Publicar aviso</button>
   <p class="mut tiny mt8">O aviso também chega no celular dos alunos que ativaram as notificações.</p>
-  <div class="mt12">${D.avisos.map(v=>`<div class="aviso">${ic('bell')}<div><p>${esc(v.texto)}</p><small>${esc(v.autor_nome||'')} • ${quando(v.criado_em)}</small></div><button class="x" onclick="apagarAviso(${v.id})" aria-label="Apagar">${ic('x')}</button></div>`).join('')}</div>`}
+  <div class="mt12">${D.avisos.map(v=>`<div class="aviso">${ic('bell')}<div><p>${esc(v.texto)}</p><small>${esc(v.autor_nome||'')} • ${quando(v.criado_em)}</small><button class="link" style="display:block;padding:4px 0 0;font-size:13px" onclick="lidosSheet(${v.id})">✓ Lido por ${lidosDe(v.id).length} de ${ativos().length}</button></div><button class="x" onclick="apagarAviso(${v.id})" aria-label="Apagar">${ic('x')}</button></div>`).join('')}</div>`}
 // Duas versões: leve para o feed (todo mundo vê) e alta qualidade só para quem toca em "Baixar"
 const FOTO_FEED={max:1080,q:.8},FOTO_HD={max:2048,q:.9};
 function reduzir(im,cfg){return new Promise(res=>{const k=Math.min(1,cfg.max/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
@@ -590,6 +648,11 @@ async function apagarFotosAntigas(manter){try{const r=await sb.from('feed').sele
   await sb.storage.from('feed').remove(old.flatMap(o=>[o.foto_path,hdPath(o.foto_path)]));await sb.from('feed').delete().in('id',old.map(o=>o.id))}catch(e){console.error('limpeza de fotos',e)}}
 function publicarAviso(){const t=$('#avtxt').value.trim();if(!t){toast('Escreva o aviso',true);return}act(async()=>{const r=await q(sb.from('avisos').insert({modalidade:S.mod,texto:t,autor_nome:autor()}).select('id').single());await loadData();render(true);toast('Aviso publicado. Enviando para o celular dos alunos…');
   if(r&&r.id)sb.functions.invoke('notificar',{body:{acao:'novo_aviso',aviso_id:r.id}}).then(({data})=>{if(data&&data.ok)toast(data.enviados?`Aviso enviado para ${data.enviados} celular${data.enviados>1?'es':''}`:'Aviso publicado. Nenhum aluno ativou as notificações ainda.')}).catch(()=>{})})}
+const lidosDe=id=>{const at=new Set(ativos().map(a=>a.id));return (S.D.lidos||[]).filter(l=>l.aviso_id===id&&at.has(l.aluno_id))};
+function lidosSheet(id){const v=(S.D.avisos||[]).find(x=>x.id===id);const l=lidosDe(id);const ja=new Set(l.map(x=>x.aluno_id));const falta=ativos().filter(a=>!ja.has(a.id));
+  openSheet(`<h3>Leitura do aviso</h3><p class="mut" style="white-space:pre-wrap">${esc((v&&v.texto||'').slice(0,160))}${v&&v.texto.length>160?'…':''}</p>
+  <div class="sec-t">Leram <span class="cnt">${l.length}</span></div>${l.length?l.sort((x,y)=>x.lido_em<y.lido_em?-1:1).map(x=>`<div class="li"><div class="grow">${esc(nomeAluno(x.aluno_id))}<small>${dataHora(x.lido_em)}</small></div><span style="color:var(--ok)">${ic('check')}</span></div>`).join(''):'<div class="empty">Ninguém confirmou ainda.</div>'}
+  <div class="sec-t">Ainda não leram <span class="cnt">${falta.length}</span></div>${falta.map(a=>`<div class="li"><div class="grow">${esc(a.nome)}</div></div>`).join('')||'<div class="empty">Todos leram.</div>'}`)}
 function apagarAviso(id){act(async()=>{await q(sb.from('avisos').delete().eq('id',id));await loadData();render(true);toast('Aviso removido')})}
 function pComps(){const D=S.D;const pend=(D.comps||[]).filter(c=>c.status==='pendente'),ok=(D.comps||[]).filter(c=>c.status==='confirmado'&&c.data>=D.mi);
   return `<div class="hello"><small>Resultados</small><h1 class="h1">Competições</h1></div>
@@ -624,16 +687,20 @@ function gMats(){const l=(S.D.alunos||[]).filter(a=>a.status==='pendente');retur
 function aprovar(id,v){act(async()=>{await q(sb.from('alunos').update({status:v?'ativo':'recusado'}).eq('id',id));await loadData();render(true);toast(v?'Matrícula aprovada!':'Matrícula recusada')})}
 function novoAlunoSheet(){openSheet(`<h3>Cadastrar aluno</h3><p class="mut">O aluno entra no app criando uma conta com o e-mail de acesso informado.</p>
   <label class="lbl">Nome completo</label><input class="in" id="n_nome"><label class="lbl">Data de nascimento</label><input class="in" id="n_nasc" type="date" max="${hoje()}">
-  <label class="lbl">Telefone</label><input class="in" id="n_tel" inputmode="tel">
+  <label class="lbl">CPF</label><input class="in" id="n_cpf" inputmode="numeric" placeholder="000.000.000-00">
+  <label class="lbl">WhatsApp</label><input class="in" id="n_tel" inputmode="tel" placeholder="(91) 90000-0000">
   <label class="lbl">Responsável (se menor de idade)</label><input class="in" id="n_resp">
   <label class="lbl">E-mail de quem vai usar o app (opcional)</label><input class="in" id="n_email" type="email" inputmode="email">
   <label class="lbl">Faixa</label><select class="in" id="n_faixa">${BELTS[S.mod].map((b,i)=>`<option value="${i}">${b[0]}</option>`).join('')}</select>
   <label class="lbl">Valor da mensalidade (opcional)</label><input class="in" id="n_val" type="number" step="0.01" min="0" inputmode="decimal" placeholder="${precoPadrao().toFixed(2).replace('.',',')} (padrão)">
   <button class="btn mt16" onclick="salvarNovo()">Cadastrar</button>`)}
+function dadosSheet(id){const a=(S.D.alunos||[]).find(x=>x.id===id);openSheet(`<h3>Editar dados</h3><p class="mut">${esc(a.nome)}</p>${formDados(a,(S.D.priv||{})[id])}<button class="btn mt16" onclick="salvarDadosProf('${id}')">${ic('check')}Salvar</button>`)}
+function salvarDadosProf(id){const d=lerDados(id);if(!d)return;act(async()=>{await q(sb.rpc('salvar_dados',d));await loadData();render(true);alunoSheet(id);toast('Dados salvos')})}
 function salvarNovo(){const nome=$('#n_nome').value.trim(),nasc=$('#n_nasc').value;if(!nome||!nasc){toast('Preencha nome e nascimento',true);return}const menor=idade(nasc)<18;const resp=$('#n_resp').value.trim();
-  if(menor&&!resp){toast('Informe o responsável',true);return}
+  if(menor&&!resp){toast('Informe o responsável',true);return}const cpf=soDig($('#n_cpf').value);if(cpf&&!cpfValido(cpf)){toast('CPF inválido. Confira os números.',true);return}
   const vt=$('#n_val').value.trim().replace(',','.');const v=vt===''?null:parseFloat(vt);if(vt!==''&&!(v>=0)){toast('Valor inválido',true);return}
   act(async()=>{const novo=await q(sb.from('alunos').insert({modalidade:S.mod,nome,nascimento:nasc,telefone:$('#n_tel').value.trim()||null,resp_nome:resp||null,acesso:menor?'responsavel':'aluno',email_acesso:$('#n_email').value.trim()||null,faixa:+$('#n_faixa').value,status:'ativo'}).select('id').single());
+    if(cpf&&novo&&novo.id)await q(sb.rpc('salvar_dados',{p_aluno:novo.id,p_nome:nome,p_nascimento:nasc,p_telefone:$('#n_tel').value.trim()||null,p_cpf:cpf,p_resp_nome:resp||null,p_resp_telefone:null,p_resp_cpf:null}));
     if(v!==null&&novo&&novo.id)await q(sb.from('valores_alunos').upsert({aluno_id:novo.id,modalidade:S.mod,valor:v},{onConflict:'aluno_id'}));
     closeSheet();await loadData();render(true);toast('Aluno cadastrado')})}
 function gAlunos(){const l=(S.D.alunos||[]).filter(a=>a.status==='ativo'||a.status==='inativo');const mrow=id=>(S.D.mens||[]).find(x=>x.aluno_id===id);
@@ -641,7 +708,14 @@ function gAlunos(){const l=(S.D.alunos||[]).filter(a=>a.status==='ativo'||a.stat
   <div class="mt12">${l.length?l.map(a=>`<button class="li fa" style="${a.status==='inativo'?'opacity:.5':''}" data-n="${esc(a.nome.toLowerCase())}" onclick="alunoSheet('${a.id}')"><div class="av">${initials(a.nome)}</div><div class="grow">${esc(a.nome)}<small>${bdot(S.mod,a.faixa)}${faixaNome(S.mod,a.faixa,a.grau)}${a.resp_nome?' • menor':''}${a.status==='inativo'?' • inativo':''}${!a.user_id?' • sem login':''}${valorDe(a.id)?' • '+money(valorDe(a.id).valor):''}</small></div>${a.status==='ativo'?payBadge(statusMens(mrow(a.id),S.D.cfg)):''}</button>`).join(''):'<div class="empty">Nenhum aluno ainda.</div>'}</div>`}
 function filtra(v){v=v.toLowerCase();document.querySelectorAll('.fa').forEach(e=>e.style.display=e.dataset.n.includes(v)?'':'none')}
 function alunoSheet(id){const a=(S.D.alunos||[]).find(x=>x.id===id),jj=S.mod==='jj',D=S.D;const m=(D.mens||[]).find(x=>x.aluno_id===id);const st=statusMens(m,D.cfg);const nPres=(D.pres||[]).filter(p=>p.aluno_id===id).length;const id2=idade(a.nascimento);
-  openSheet(`<div class="row"><div class="av" style="width:54px;height:54px;font-size:17px;border:2px solid var(--acc)">${initials(a.nome)}</div><div><h3>${esc(a.nome)}</h3><small class="mut">${id2!=null?id2+' anos':''}${a.resp_nome?' • responsável: '+esc(a.resp_nome):''}${a.telefone?' • '+esc(a.telefone):''}</small></div></div>
+  openSheet(`<div class="row"><div class="av" style="width:54px;height:54px;font-size:17px;border:2px solid var(--acc)">${initials(a.nome)}</div><div><h3>${esc(a.nome)}</h3><small class="mut">${id2!=null?id2+' anos':''}${a.resp_nome?' • responsável: '+esc(a.resp_nome):''}</small></div></div>
+  ${bloqueadoLocal(a.id)?`<div class="warnbox mt8" style="border-color:rgba(255,90,90,.4);background:rgba(255,90,90,.07)">${ic('shield')}<span><b>App bloqueado por atraso.</b> Libera quando você confirmar o pagamento.</span></div>`:''}
+  <hr class="sep"><div class="row" style="justify-content:space-between"><b>Dados pessoais</b><button class="link" onclick="dadosSheet('${a.id}')">Editar</button></div>
+  ${(()=>{const p=(D.priv||{})[a.id]||{};const lin=(k,v)=>`<div class="row mt8" style="justify-content:space-between;font-size:14px"><span class="mut">${k}</span><span style="text-align:right">${v}</span></div>`;
+    const wa=t=>t?`<a href="${waLink(t)}" target="_blank" rel="noopener" style="color:var(--ok)">${esc(t)}</a>`:'<span class="mut">—</span>';
+    return lin('Nascimento',a.nascimento?br(a.nascimento):'—')+lin('CPF',p.cpf?fmtCpf(p.cpf):'<span style="color:var(--warn)">não informado</span>')+lin('WhatsApp',wa(a.telefone))
+     +(a.resp_nome?lin('Responsável',esc(a.resp_nome)+(a.resp_parentesco?' ('+esc(a.resp_parentesco)+')':''))+lin('CPF do responsável',p.resp_cpf?fmtCpf(p.resp_cpf):'<span style="color:var(--warn)">não informado</span>')+lin('WhatsApp do responsável',wa(a.resp_telefone)):'')
+     +lin('E-mail de acesso',esc(a.email_acesso||'—'))})()}
   <hr class="sep"><b>Graduação</b>${belt(S.mod,a.faixa,a.grau,240)}
   <div class="gap8"><div style="flex:2"><label class="lbl">Faixa</label><select class="in" id="g_f">${BELTS[S.mod].map((b,i)=>`<option value="${i}" ${i===a.faixa?'selected':''}>${b[0]}</option>`).join('')}</select></div>
   ${jj?`<div style="flex:1"><label class="lbl">Grau</label><select class="in" id="g_g">${[0,1,2,3,4].map(g=>`<option ${g===a.grau?'selected':''}>${g}</option>`).join('')}</select></div>`:''}</div>
@@ -725,6 +799,7 @@ function gFin(){const D=S.D,cfg=D.cfg||{preco:0,dia_vencimento:10};const M=S.fin
   <div class="card"><div class="gap8"><div style="flex:1"><label class="lbl" style="margin-top:0">Valor padrão (R$)</label><input class="in sm" id="cf_p" type="number" step="0.01" inputmode="decimal" value="${cfg.preco}"></div><div style="flex:1"><label class="lbl" style="margin-top:0">Vencimento (dia)</label><input class="in sm" id="cf_d" type="number" min="1" max="28" value="${cfg.dia_vencimento}"></div></div>
   <label class="lbl">Chave Pix (aparece para os alunos)</label><input class="in sm" id="cf_pix" autocapitalize="none" placeholder="CPF, celular, e-mail ou chave aleatória" value="${esc(cfg.pix_chave?fmtChave(cfg.pix_chave):'')}">
   <div class="gap8"><div style="flex:2"><label class="lbl">Nome do favorecido</label><input class="in sm" id="cf_pixn" value="${esc(cfg.pix_nome||'')}"></div><div style="flex:1"><label class="lbl">Cidade</label><input class="in sm" id="cf_pixc" value="${esc(cfg.pix_cidade||'Belém')}"></div></div>
+  <label class="chk"><input type="checkbox" id="cf_blq" ${cfg.bloqueio_atraso?'checked':''}><span><b>Bloquear o app de quem atrasar</b><br><small class="mut">No dia seguinte ao vencimento, o aluno só consegue abrir a Mensalidade. Libera quando você confirmar o pagamento.</small></span></label>
   ${cfg.infinitepay_handle?`<p class="mut tiny mt8"><b style="color:var(--ok)">Pagamento pelo app ativo.</b></p>`:''}
   <button class="btn sm mt12" style="width:100%" onclick="salvarCfg()">Salvar</button><p class="mut tiny mt8">O valor padrão vale para quem não tem valor próprio, a partir das próximas mensalidades. Valores com desconto se definem na ficha de cada aluno (Gestão → Alunos).</p></div>`}
 // chave Pix: CPF/CNPJ só números; celular no formato +55...; e-mail e chave aleatória como estão
@@ -746,7 +821,7 @@ function salvarCfg(){const p=parseFloat($('#cf_p').value),d=parseInt($('#cf_d').
   const tag=(($('#cf_tag')||{}).value||(S.D.cfg||{}).infinitepay_handle||'').trim().replace(/^[$@]/,'').toLowerCase();if(tag&&!/^[a-z0-9_.-]{2,40}$/.test(tag)){toast('InfiniteTag inválida. Use só letras, números, _ ou .',true);return}
   const px=normChave(($('#cf_pix')||{}).value||''),pxn=(($('#cf_pixn')||{}).value||'').trim(),pxc=(($('#cf_pixc')||{}).value||'').trim();
   if(px&&!pxn){toast('Informe o nome do favorecido do Pix',true);return}
-  act(async()=>{await q(sb.from('config').update({preco:p,dia_vencimento:d,infinitepay_handle:tag||null,pix_chave:px||null,pix_nome:pxn||null,pix_cidade:pxc||null}).eq('modalidade',S.mod));await loadData();render(true);toast('Configuração salva')})}
+  act(async()=>{await q(sb.from('config').update({preco:p,dia_vencimento:d,infinitepay_handle:tag||null,pix_chave:px||null,pix_nome:pxn||null,pix_cidade:pxc||null,bloqueio_atraso:!!($('#cf_blq')||{}).checked}).eq('modalidade',S.mod));await loadData();render(true);toast('Configuração salva')})}
 function gEquipe(){const D=S.D;const eq=D.equipe||[];const aux=eq.filter(e=>e.papel==='aux');const conv=(D.convites||[]).filter(c=>c.papel==='aux');
   return `<div class="h1 mt8">Equipe</div>
   ${eq.filter(e=>e.papel==='resp').map(e=>`<div class="li mt12"><div class="av" style="border:2px solid var(--acc)">${initials(e.nome)}</div><div class="grow">Prof. ${esc(e.nome||'')}<small>Responsável • acesso completo</small></div></div>`).join('')}

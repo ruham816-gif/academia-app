@@ -229,3 +229,4 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:16px 0}
 .feed .dl{position:absolute;top:12px;right:12px;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:99px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.45);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:#fff;font:700 12px Inter;z-index:2}
 .feed .dl svg{width:16px;height:16px}
 .btn:disabled{opacity:.35;pointer-events:none}
+.nbadge{position:absolute;top:2px;left:50%;margin-left:5px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:#e53935;color:#fff;font:800 10px/17px Inter;font-style:normal;text-align:center;box-shadow:0 0 0 2px #0c0c0f}
