@@ -1,6 +1,6 @@
 // Service worker: deixa o app instalável e abrindo rápido
-const CACHE = 'academia-v10';
-const CORE = ['./', './index.html', './style.css?v=10', './app.js?v=10', './config.js?v=10', './manifest.webmanifest',
+const CACHE = 'academia-v11';
+const CORE = ['./', './index.html', './style.css?v=11', './app.js?v=11', './config.js?v=11', './manifest.webmanifest',
   './img/jj_logo.webp', './img/judo_logo.webp', './img/judo_bg.jpg', './icons/icon-192.png', './icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

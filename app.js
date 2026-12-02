@@ -72,13 +72,19 @@ let busyN=0;function busy(v){busyN+=v?1:-1;if(busyN<0)busyN=0;$('#busy').classLi
 
 /* ---------- dados fixos ---------- */
 const MODS={
-  judo:{nome:'Judô',prof:'Ruhan Silva',logo:'img/judo_logo.webp'},
-  jj:{nome:'Jiu-Jitsu',prof:'Renan Pinheiro',logo:'img/jj_logo.webp'}
+  judo:{nome:'Judô',prof:'Ruhan Silva',titulo:'Prof. Ruhan Silva',logo:'img/judo_logo.webp',fam:'judo'},
+  jj:{nome:'Jiu-Jitsu',prof:'Renan Pinheiro',titulo:'Prof. Renan Pinheiro',turma:'Professor Renan',logo:'img/jj_logo.webp',fam:'jj'},
+  jj2:{nome:'Jiu-Jitsu',prof:'Cleyciane Araújo',titulo:'Prof.ª Cleyciane Araújo (Anne)',turma:'Professora Anne',logo:'img/jj_logo.webp',fam:'jj'}
 };
+// turmas do mesmo esporte (Jiu-Jitsu do Renan e da Anne) usam as mesmas faixas e o mesmo visual, mas os dados são separados
+const fam=m=>(MODS[m]&&MODS[m].fam)||m;
+const rotResp=m=>m==='jj2'?'Professora responsável':'Professor responsável';
+const nomeMod=m=>MODS[m]?MODS[m].nome+(MODS[m].turma?' · '+MODS[m].turma:''):'';
 const BELTS={
   judo:[['Branca','#f2f2f2'],['Branca ponta cinza','#f2f2f2','#8d8f94'],['Cinza','#8d8f94'],['Cinza ponta azul','#8d8f94','#1f5fd6'],['Azul','#1f5fd6'],['Azul ponta amarela','#1f5fd6','#f3c623'],['Amarela','#f3c623'],['Amarela ponta laranja','#f3c623','#ff8a1f'],['Laranja','#ff8a1f'],['Verde','#2f9e4f'],['Roxa','#7b3fb5'],['Marrom','#6b4226'],['Preta','#141414']],
   jj:[['Branca','#f2f2f2'],['Cinza','#8d8f94'],['Amarela','#f3c623'],['Laranja','#ff8a1f'],['Verde','#2f9e4f'],['Azul','#1f5fd6'],['Roxa','#7b3fb5'],['Marrom','#6b4226'],['Preta','#141414']]
 };
+BELTS.jj2=BELTS.jj;
 const COL={1:['Ouro','m1','1º'],2:['Prata','m2','2º'],3:['Bronze','m3','3º'],0:['Participação','m0','P']};
 const STAFF_TABS=['painel','chamada','publicar','comps','gestao'];
 
@@ -105,7 +111,7 @@ const ABRIR=(()=>{const h=location.hash.replace('#','');if(h==='mensalidade'||h=
 let S={mod:LS.get('mod'),scr:'boot',sess:null,ctx:null,role:null,aluno:null,pname:'',tab:null,sub:null,rk:'comp',mat:null,D:{},ch:null,chData:null,newImg:null,newBlob:null,legDraft:'',cad:{}};
 function go(o){if(o.tab&&o.tab!==S.tab)S.ch=null;Object.assign(S,o);render()}
 function render(keep){
-  if(S.mod&&S.scr!=='escolha')document.body.dataset.mod=S.mod;else document.body.removeAttribute('data-mod');
+  if(S.mod&&S.scr!=='escolha')document.body.dataset.mod=fam(S.mod);else document.body.removeAttribute('data-mod');
   const v={boot:vSpin,carregando:vSpin,semconfig:vSemConfig,erro:vErro,escolha:vEscolha,entrada:vEntrada,login:vLogin,cadastro:vCadastro,confirmeEmail:vConfirmeEmail,
     novasenha:vNovaSenha,retorno:vRetorno,semvinculo:vSemVinculo,aguardando:vAguardando,mat:vMat,app:vApp}[S.scr]||vErro;
   $('#app').innerHTML=v();
@@ -135,8 +141,8 @@ async function loadCtx(){const u=uid();
   const [p,a,pf]=await Promise.all([q(sb.from('papeis').select('*').eq('user_id',u)),q(sb.from('alunos').select('*').eq('user_id',u).order('criado_em')),q(sb.from('perfis').select('*').eq('id',u).maybeSingle())]);
   S.ctx={papeis:p||[],alunos:a||[],perfil:pf||{nome:(S.sess.user.user_metadata||{}).nome||''}}}
 function contextos(){const c=S.ctx;if(!c)return [];const l=[];
-  c.papeis.forEach(p=>l.push({mod:p.modalidade,tipo:'staff',label:MODS[p.modalidade].nome,sub:p.papel==='resp'?'Professor responsável':'Professor auxiliar'}));
-  c.alunos.filter(a=>a.status==='ativo'&&!c.papeis.some(p=>p.modalidade===a.modalidade)).forEach(a=>l.push({mod:a.modalidade,tipo:'aluno',id:a.id,label:MODS[a.modalidade].nome,sub:'Aluno: '+a.nome}));
+  c.papeis.forEach(p=>l.push({mod:p.modalidade,tipo:'staff',label:nomeMod(p.modalidade),sub:p.papel==='resp'?rotResp(p.modalidade):'Professor auxiliar'}));
+  c.alunos.filter(a=>a.status==='ativo'&&!c.papeis.some(p=>p.modalidade===a.modalidade)).forEach(a=>l.push({mod:a.modalidade,tipo:'aluno',id:a.id,label:nomeMod(a.modalidade),sub:'Aluno: '+a.nome}));
   return l}
 async function decide(){const c=S.ctx;LS.set('mod',S.mod);S.sub=null;S.ch=null;S.newImg=null;
   const pp=c.papeis.find(x=>x.modalidade===S.mod);
@@ -222,12 +228,12 @@ const bloqueado=()=>S.role==='aluno'&&!!(S.D&&S.D.sit&&S.D.sit.bloqueado);
 const contratoOk=(a,cfg)=>!!(a&&a.contrato_aceito_em&&cfg&&a.contrato_versao===cfg.contrato_versao);
 
 /* ---------- peças visuais ---------- */
-function belt(mod,f,g,w=220){const [n,c,ponta]=BELTS[mod][f]||BELTS[mod][0];const tip=mod==='jj';const tc=n==='Preta'?'#c62828':'#111';
+function belt(mod,f,g,w=220){const [n,c,ponta]=BELTS[mod][f]||BELTS[mod][0];const tip=fam(mod)==='jj';const tc=n==='Preta'?'#c62828':'#111';
   let s=`<svg class="belt" viewBox="0 0 200 24" width="${w}" height="${Math.round(w*.12)}"><rect x="1" y="2" width="198" height="20" rx="3" fill="${c}" stroke="rgba(255,255,255,.2)"/><rect x="1" y="5" width="198" height="1.4" fill="rgba(255,255,255,.14)"/><rect x="1" y="18" width="198" height="1.4" fill="rgba(0,0,0,.2)"/>`;
   if(tip){s+=`<rect x="140" y="2" width="44" height="20" fill="${tc}"/>`;for(let i=0;i<g;i++)s+=`<rect x="${174-i*8}" y="2" width="4" height="20" fill="#fff"/>`}
   if(ponta)s+=`<rect x="1" y="2" width="34" height="20" rx="3" fill="${ponta}"/><rect x="31" y="2" width="4" height="20" fill="${ponta}"/><rect x="165" y="2" width="34" height="20" rx="3" fill="${ponta}"/><rect x="165" y="2" width="4" height="20" fill="${ponta}"/><rect x="1" y="2" width="198" height="20" rx="3" fill="none" stroke="rgba(255,255,255,.2)"/>`;
   return s+'</svg>'}
-const faixaNome=(mod,f,g)=>(BELTS[mod][f]||BELTS[mod][0])[0]+(mod==='jj'&&g?` • ${g}º grau`:'');
+const faixaNome=(mod,f,g)=>(BELTS[mod][f]||BELTS[mod][0])[0]+(fam(mod)==='jj'&&g?` • ${g}º grau`:'');
 const bdot=(mod,f)=>{const b=BELTS[mod][f]||BELTS[mod][0];return `<i class="bdot" style="background:${b[2]?`linear-gradient(90deg,${b[1]} 55%,${b[2]} 55%)`:b[1]}"></i>`};
 const payBadge=p=>({pago:'<span class="badge b-ok">Em dia</span>',pendente:'<span class="badge b-warn">Pendente</span>',atrasado:'<span class="badge b-bad">Atrasado</span>'})[p];
 function phArt(){return `<svg class="ph" viewBox="0 0 400 320" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="pg" cx="72%" cy="12%" r="95%"><stop offset="0" style="stop-color:var(--acc);stop-opacity:.75"/><stop offset=".55" stop-color="#1a1012"/><stop offset="1" stop-color="#0b0b0e"/></radialGradient></defs><rect width="400" height="320" fill="url(#pg)"/><g stroke="rgba(255,255,255,.09)" stroke-width="1">${[0,1,2,3,4,5,6].map(i=>{const y=190+i*i*4+i*8;return `<line x1="0" y1="${y}" x2="400" y2="${y}"/>`}).join('')}${[-6,-4,-2,0,2,4,6].map(k=>`<line x1="${200+k*12}" y1="186" x2="${200+k*95}" y2="320"/>`).join('')}</g></svg><img class="ph-logo" src="${MODS[S.mod].logo}" alt="">`}
@@ -263,12 +269,14 @@ function vErro(){return `<div class="center"><div class="h1">Ops</div><p class="
 function vEscolha(){return `<div class="welcome fade">
   <div><div class="brand">Jiu-Jitsu<span>&amp; Judô</span></div><p class="mut mt12">Escolha sua modalidade</p></div>
   <div class="choose">
-   <button class="mod-card jj" onclick="escolher('jj')"><img src="${MODS.jj.logo}" alt="Logo Jiu-Jitsu"><div><b>Jiu-Jitsu</b><small>Prof. ${MODS.jj.prof}</small></div></button>
+   <button class="mod-card jj" onclick="escolherJJ()"><img src="${MODS.jj.logo}" alt="Logo Jiu-Jitsu"><div><b>Jiu-Jitsu</b><small>Professor Renan ou Professora Anne</small></div></button>
    <button class="mod-card judo" onclick="escolher('judo')"><img src="${MODS.judo.logo}" alt="Logo Judô"><div><b>Judô</b><small>Prof. ${MODS.judo.prof}</small></div></button>
   </div><div></div></div>`}
+function escolherJJ(){openSheet(`<h3>Jiu-Jitsu</h3><p class="mut">Qual é o seu professor?</p><div class="mt12">
+  ${['jj','jj2'].map(k=>`<button class="li" onclick="closeSheet();escolher('${k}')"><img src="${MODS[k].logo}" style="width:40px;height:40px;object-fit:contain" alt=""><div class="grow">${MODS[k].turma}<small>${esc(MODS[k].titulo)}</small></div>${ic('chev')}</button>`).join('')}</div>`)}
 function escolher(m){S.mod=m;LS.set('mod',m);if(S.sess&&S.ctx){act(decide)}else go({scr:'entrada'})}
 function vEntrada(){const m=MODS[S.mod];return `<div class="welcome fade">
-  <div><img class="biglogo" src="${m.logo}" alt=""><div class="h1" style="font-size:44px">${m.nome}</div><p class="mut mt8">Prof. responsável: ${m.prof}</p></div>
+  <div><img class="biglogo" src="${m.logo}" alt=""><div class="h1" style="font-size:44px">${m.nome}</div><p class="mut mt8">${m.turma?(S.mod==='jj2'?'Turma da ':'Turma do ')+m.turma+'<br>':''}Responsável: ${esc(m.titulo)}</p></div>
   <div style="margin-top:34px;display:flex;flex-direction:column;gap:10px">
    <button class="btn" onclick="go({scr:'login'})">${ic('user')}Entrar</button>
    <button class="btn ghost" onclick="go({scr:'cadastro',cad:{}})">${ic('file')}Criar conta e fazer matrícula</button>
@@ -371,16 +379,16 @@ function vApp(){const isAl=S.role==='aluno';const blq=bloqueado();if(blq)S.tab='
   return topbar()+`<main class="wrap fade">${body}</main><nav class="nav">${tabs.map(t=>`<button class="${S.tab===t[0]?'on':''}" onclick="go({tab:'${t[0]}',sub:null})">${ic(t[2])}<span>${t[1]}</span>${t[0]==='inicio'&&nl?`<i class="nbadge">${nl}</i>`:''}</button>`).join('')}</nav>`}
 function topbar(){const m=MODS[S.mod],isAl=S.role==='aluno';const ctx=contextos();const alMod=isAl?S.ctx.alunos.filter(a=>a.modalidade===S.mod&&a.status==='ativo'):[];
   const sw=ctx.length>1||alMod.length>1?`<button class="swap" onclick="trocaSheet()">${ic('swap')}Trocar</button>`:'';
-  return `<header class="topbar"><img src="${m.logo}" class="tlogo" alt=""><div class="tt"><b>${m.nome}</b><small>${isAl?(alMod.length>1?esc(first(S.aluno.nome)):'Área do aluno'):S.role==='resp'?'Professor responsável':'Professor auxiliar'}</small></div>${sw}<button class="avatar" onclick="${isAl?(bloqueado()?'contaAlunoSheet()':"go({tab:'perfil',sub:null})"):'contaSheet()'}">${initials(isAl?S.aluno.nome:S.pname)}</button></header>`}
+  return `<header class="topbar"><img src="${m.logo}" class="tlogo" alt=""><div class="tt"><b>${m.nome}</b><small>${m.turma?m.turma+' · ':''}${isAl?(alMod.length>1?esc(first(S.aluno.nome)):'Área do aluno'):S.role==='resp'?rotResp(S.mod):'Professor auxiliar'}</small></div>${sw}<button class="avatar" onclick="${isAl?(bloqueado()?'contaAlunoSheet()':"go({tab:'perfil',sub:null})"):'contaSheet()'}">${initials(isAl?S.aluno.nome:S.pname)}</button></header>`}
 function trocaSheet(){const c=S.ctx;const l=[];
-  c.papeis.forEach(p=>l.push([p.modalidade,'',MODS[p.modalidade].nome,p.papel==='resp'?'Professor responsável':'Professor auxiliar']));
-  c.alunos.filter(a=>a.status==='ativo'&&!c.papeis.some(p=>p.modalidade===a.modalidade)).forEach(a=>l.push([a.modalidade,a.id,MODS[a.modalidade].nome,'Aluno: '+a.nome]));
+  c.papeis.forEach(p=>l.push([p.modalidade,'',nomeMod(p.modalidade),p.papel==='resp'?rotResp(p.modalidade):'Professor auxiliar']));
+  c.alunos.filter(a=>a.status==='ativo'&&!c.papeis.some(p=>p.modalidade===a.modalidade)).forEach(a=>l.push([a.modalidade,a.id,nomeMod(a.modalidade),'Aluno: '+a.nome]));
   openSheet(`<h3>Trocar perfil</h3><p class="mut">Escolha onde quer entrar.</p><div class="mt12">${l.map(x=>{const on=x[0]===S.mod&&(!x[1]||(S.aluno&&S.aluno.id===x[1]));
    return `<button class="li" style="${on?'border-color:var(--acc)':''}" onclick="trocarPara('${x[0]}','${x[1]}')"><img src="${MODS[x[0]].logo}" style="width:34px;height:34px;object-fit:contain" alt=""><div class="grow">${x[2]}<small>${esc(x[3])}</small></div>${on?'<span class="badge b-ok">Atual</span>':ic('chev')}</button>`}).join('')}</div>
    <button class="btn ghost mt12" onclick="closeSheet();go({scr:'escolha'})">${ic('plus')}Matrícula em outra modalidade</button>`)}
 function contaAlunoSheet(){const c=S.ctx;const outros=c.papeis.length+c.alunos.filter(a=>a.status==='ativo').length>1;
   openSheet(`<h3>${esc(S.aluno.nome)}</h3><p class="mut">${MODS[S.mod].nome}<br>${esc(S.sess.user.email)}</p>${outros?`<button class="btn ghost mt12" onclick="trocaSheet()">${ic('swap')}Trocar perfil</button>`:''}<div class="mt12"><button class="btn danger" onclick="sair()">${ic('logout')}Sair da conta</button></div>`)}
-function contaSheet(){openSheet(`<h3>${esc(S.pname)}</h3><p class="mut">${S.role==='resp'?'Professor responsável':'Professor auxiliar'} • ${MODS[S.mod].nome}<br>${esc(S.sess.user.email)}</p>
+function contaSheet(){openSheet(`<h3>${esc(S.pname)}</h3><p class="mut">${S.role==='resp'?rotResp(S.mod):'Professor auxiliar'} • ${nomeMod(S.mod)}<br>${esc(S.sess.user.email)}</p>
   ${instalarCard()}<div class="mt16"><button class="btn danger" onclick="sair()">${ic('logout')}Sair da conta</button></div>`)}
 let deferredPrompt=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e});
 const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone;
@@ -564,7 +572,7 @@ function aContrato(){const a=S.aluno,cfg=S.D.cfg;const ok=contratoOk(a,cfg);retu
   :`${a.contrato_aceito_em?`<div class="info">${ic('info')}<span>O contrato foi atualizado. Leia e aceite a nova versão.</span></div>`:''}<label class="chk"><input type="checkbox" id="f_ace"><span>Li e aceito o contrato${a.acesso==='responsavel'&&a.resp_nome?' como responsável':''}.</span></label><button class="btn mt12" onclick="aceitar()">Aceitar contrato</button>`}`}
 function aceitar(){if(!$('#f_ace').checked){toast('Marque "Li e aceito" para continuar',true);return}act(async()=>{await q(sb.rpc('aceitar_contrato',{p_aluno:S.aluno.id}));await loadData();render(true);toast('Contrato aceito')})}
 function aRedes(){return `<div class="h1 mt8">Redes sociais</div><p class="mut mt8">Os links serão adicionados em breve.</p>
-  <div class="mt12">${[['insta','Instagram da academia'],['insta','Instagram do Prof. '+MODS[S.mod].prof],['chat','WhatsApp da academia'],['play','YouTube']].map(r=>`<div class="li">${ic(r[0])}<div class="grow">${esc(r[1])}<small>Em breve</small></div></div>`).join('')}</div>`}
+  <div class="mt12">${[['insta','Instagram da academia'],['insta','Instagram — '+MODS[S.mod].titulo],['chat','WhatsApp da academia'],['play','YouTube']].map(r=>`<div class="li">${ic(r[0])}<div class="grow">${esc(r[1])}<small>Em breve</small></div></div>`).join('')}</div>`}
 function compSheet(isProf){const al=isProf?(S.D.alunos||[]).filter(a=>a.status==='ativo'):[];if(isProf&&!al.length){toast('Nenhum aluno ativo ainda',true);return}
   openSheet(`<h3>${isProf?'Lançar resultado':'Enviar resultado'}</h3><p class="mut">${isProf?'Entra direto no ranking.':'O professor precisa confirmar.'}</p>
   ${isProf?`<label class="lbl">Aluno</label><select class="in" id="k_al">${al.map(a=>`<option value="${a.id}">${esc(a.nome)}</option>`).join('')}</select>`:''}
@@ -707,7 +715,7 @@ function gAlunos(){const l=(S.D.alunos||[]).filter(a=>a.status==='ativo'||a.stat
   return `<div class="h1 mt8">Alunos</div><div class="search mt12">${ic('search')}<input class="in" placeholder="Buscar aluno" oninput="filtra(this.value)"></div>
   <div class="mt12">${l.length?l.map(a=>`<button class="li fa" style="${a.status==='inativo'?'opacity:.5':''}" data-n="${esc(a.nome.toLowerCase())}" onclick="alunoSheet('${a.id}')"><div class="av">${initials(a.nome)}</div><div class="grow">${esc(a.nome)}<small>${bdot(S.mod,a.faixa)}${faixaNome(S.mod,a.faixa,a.grau)}${a.resp_nome?' • menor':''}${a.status==='inativo'?' • inativo':''}${!a.user_id?' • sem login':''}${valorDe(a.id)?' • '+money(valorDe(a.id).valor):''}</small></div>${a.status==='ativo'?payBadge(statusMens(mrow(a.id),S.D.cfg)):''}</button>`).join(''):'<div class="empty">Nenhum aluno ainda.</div>'}</div>`}
 function filtra(v){v=v.toLowerCase();document.querySelectorAll('.fa').forEach(e=>e.style.display=e.dataset.n.includes(v)?'':'none')}
-function alunoSheet(id){const a=(S.D.alunos||[]).find(x=>x.id===id),jj=S.mod==='jj',D=S.D;const m=(D.mens||[]).find(x=>x.aluno_id===id);const st=statusMens(m,D.cfg);const nPres=(D.pres||[]).filter(p=>p.aluno_id===id).length;const id2=idade(a.nascimento);
+function alunoSheet(id){const a=(S.D.alunos||[]).find(x=>x.id===id),jj=fam(S.mod)==='jj',D=S.D;const m=(D.mens||[]).find(x=>x.aluno_id===id);const st=statusMens(m,D.cfg);const nPres=(D.pres||[]).filter(p=>p.aluno_id===id).length;const id2=idade(a.nascimento);
   openSheet(`<div class="row"><div class="av" style="width:54px;height:54px;font-size:17px;border:2px solid var(--acc)">${initials(a.nome)}</div><div><h3>${esc(a.nome)}</h3><small class="mut">${id2!=null?id2+' anos':''}${a.resp_nome?' • responsável: '+esc(a.resp_nome):''}</small></div></div>
   ${bloqueadoLocal(a.id)?`<div class="warnbox mt8" style="border-color:rgba(255,90,90,.4);background:rgba(255,90,90,.07)">${ic('shield')}<span><b>App bloqueado por atraso.</b> Libera quando você confirmar o pagamento.</span></div>`:''}
   <hr class="sep"><div class="row" style="justify-content:space-between"><b>Dados pessoais</b><button class="link" onclick="dadosSheet('${a.id}')">Editar</button></div>

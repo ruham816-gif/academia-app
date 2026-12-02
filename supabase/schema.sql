@@ -10,7 +10,7 @@ create extension if not exists pgcrypto;
 -- TABELAS
 -- ---------------------------------------------------------------------
 create table if not exists public.config (
-  modalidade      text primary key check (modalidade in ('judo','jj')),
+  modalidade      text primary key check (modalidade in ('judo','jj','jj2')),
   preco           numeric(10,2) not null default 0,
   dia_vencimento  int not null default 10 check (dia_vencimento between 1 and 28),
   contrato_texto  text not null default '',
@@ -26,7 +26,7 @@ create table if not exists public.perfis (
 
 create table if not exists public.papeis (
   user_id    uuid not null references auth.users(id) on delete cascade,
-  modalidade text not null check (modalidade in ('judo','jj')),
+  modalidade text not null check (modalidade in ('judo','jj','jj2')),
   papel      text not null check (papel in ('resp','aux')),
   nome       text,
   primary key (user_id, modalidade)
@@ -34,7 +34,7 @@ create table if not exists public.papeis (
 
 create table if not exists public.convites_staff (
   email      text not null,
-  modalidade text not null check (modalidade in ('judo','jj')),
+  modalidade text not null check (modalidade in ('judo','jj','jj2')),
   papel      text not null check (papel in ('resp','aux')),
   nome       text,
   criado_em  timestamptz not null default now(),
@@ -43,7 +43,7 @@ create table if not exists public.convites_staff (
 
 create table if not exists public.alunos (
   id                  uuid primary key default gen_random_uuid(),
-  modalidade          text not null check (modalidade in ('judo','jj')),
+  modalidade          text not null check (modalidade in ('judo','jj','jj2')),
   user_id             uuid references auth.users(id) on delete set null,
   email_acesso        text,
   nome                text not null,
@@ -78,7 +78,7 @@ create table if not exists public.graduacoes (
 create table if not exists public.presencas (
   aluno_id       uuid not null references public.alunos(id) on delete cascade,
   data           date not null,
-  modalidade     text not null check (modalidade in ('judo','jj')),
+  modalidade     text not null check (modalidade in ('judo','jj','jj2')),
   registrado_por uuid default auth.uid(),
   primary key (aluno_id, data)
 );
@@ -87,7 +87,7 @@ create index if not exists presencas_mod_data on public.presencas(modalidade, da
 create table if not exists public.competicoes (
   id             uuid primary key default gen_random_uuid(),
   aluno_id       uuid not null references public.alunos(id) on delete cascade,
-  modalidade     text not null check (modalidade in ('judo','jj')),
+  modalidade     text not null check (modalidade in ('judo','jj','jj2')),
   evento         text not null,
   data           date not null,
   categoria      text,
@@ -101,7 +101,7 @@ create index if not exists comp_mod_data on public.competicoes(modalidade, data)
 
 create table if not exists public.avisos (
   id         bigserial primary key,
-  modalidade text not null check (modalidade in ('judo','jj')),
+  modalidade text not null check (modalidade in ('judo','jj','jj2')),
   texto      text not null,
   autor_nome text,
   autor_id   uuid default auth.uid(),
@@ -110,7 +110,7 @@ create table if not exists public.avisos (
 
 create table if not exists public.feed (
   id         bigserial primary key,
-  modalidade text not null check (modalidade in ('judo','jj')),
+  modalidade text not null check (modalidade in ('judo','jj','jj2')),
   foto_path  text not null,
   legenda    text,
   autor_nome text,
@@ -121,7 +121,7 @@ create table if not exists public.feed (
 create table if not exists public.mensalidades (
   id             bigserial primary key,
   aluno_id       uuid not null references public.alunos(id) on delete cascade,
-  modalidade     text not null check (modalidade in ('judo','jj')),
+  modalidade     text not null check (modalidade in ('judo','jj','jj2')),
   competencia    date not null,          -- sempre o dia 1 do mês
   valor          numeric(10,2) not null,
   status         text not null default 'pendente' check (status in ('pendente','pago')),
@@ -281,7 +281,7 @@ returns uuid language plpgsql security definer set search_path = public as $$
 declare v_id uuid; v_email text; v_ver int; v_menor boolean;
 begin
   if auth.uid() is null then raise exception 'Faça login primeiro'; end if;
-  if p_mod not in ('judo','jj') then raise exception 'Modalidade inválida'; end if;
+  if p_mod not in ('judo','jj','jj2') then raise exception 'Modalidade inválida'; end if;
   if coalesce(trim(p_nome),'') = '' or p_nascimento is null then raise exception 'Preencha nome e nascimento'; end if;
   select email into v_email from auth.users where id = auth.uid();
   select contrato_versao into v_ver from config where modalidade = p_mod;
@@ -526,7 +526,7 @@ create policy po_sel on public.pagamentos_online for select
 -- ---------- Valor da mensalidade por aluno (só o professor responsável vê e altera) ----------
 create table if not exists public.valores_alunos (
   aluno_id      uuid primary key references public.alunos(id) on delete cascade,
-  modalidade    text not null check (modalidade in ('judo','jj')),
+  modalidade    text not null check (modalidade in ('judo','jj','jj2')),
   valor         numeric(10,2) not null check (valor >= 0),
   obs           text,
   atualizado_em timestamptz not null default now()
@@ -678,7 +678,7 @@ end $$;
 create table if not exists public.checkins (
   aluno_id      uuid not null references public.alunos(id) on delete cascade,
   data          date not null,
-  modalidade    text not null check (modalidade in ('judo','jj')),
+  modalidade    text not null check (modalidade in ('judo','jj','jj2')),
   vai           boolean not null,
   atualizado_em timestamptz not null default now(),
   primary key (aluno_id, data)
@@ -869,3 +869,41 @@ revoke execute on function public.marcar_aviso_lido(bigint, uuid) from anon, pub
 revoke execute on function public.salvar_dados(uuid, text, date, text, text, text, text, text) from anon, public;
 grant execute on function public.prazo_mensalidade(date, timestamptz, int), public.situacao_aluno(uuid),
   public.marcar_aviso_lido(bigint, uuid), public.salvar_dados(uuid, text, date, text, text, text, text, text) to authenticated;
+-- =====================================================================
+--  ATUALIZAÇÃO 7 — Jiu-Jitsu com duas turmas separadas: Professor Renan ('jj') e Professora Anne ('jj2')
+--  Cada turma é uma área separada (alunos, valores, Pix, avisos, fotos, ranking, contrato).
+-- =====================================================================
+
+-- 1) Aceitar 'jj2' em todas as tabelas que guardam a modalidade
+do $$ declare r record; nd text; begin
+  for r in select c.conrelid::regclass as tbl, c.conname, pg_get_constraintdef(c.oid) as def
+           from pg_constraint c join pg_namespace n on n.oid = c.connamespace
+           where n.nspname = 'public' and c.contype = 'c'
+             and pg_get_constraintdef(c.oid) like '%''jj''::text%' and pg_get_constraintdef(c.oid) not like '%jj2%'
+  loop
+    nd := replace(r.def, '''jj''::text]', '''jj''::text, ''jj2''::text]');
+    execute format('alter table %s drop constraint %I', r.tbl, r.conname);
+    execute format('alter table %s add constraint %I %s', r.tbl, r.conname, nd);
+  end loop;
+end $$;
+
+-- 2) Matrícula aceita a turma nova
+do $$ declare d text; begin
+  select pg_get_functiondef('public.solicitar_matricula(text,text,date,text,text,text,text)'::regprocedure) into d;
+  if d not like '%jj2%' then execute replace(d, '(''judo'',''jj'')', '(''judo'',''jj'',''jj2'')'); end if;
+end $$;
+
+-- 3) Configuração da turma da Anne: começa igual à do Jiu-Jitsu (valor, vencimento, contrato), sem o Pix do Renan
+do $$ begin
+  if not exists (select 1 from public.config where modalidade = 'jj2') then
+    create temp table _cfg on commit drop as select * from public.config where modalidade = 'jj';
+    update _cfg set modalidade = 'jj2', pix_chave = null, pix_nome = null, pix_cidade = null, infinitepay_handle = null;
+    insert into public.config select * from _cfg;
+  end if;
+end $$;
+
+-- 4) Acesso da professora responsável (se ela já tiver conta, libera na hora; senão, quando criar a conta)
+insert into public.convites_staff(email, modalidade, papel, nome)
+select 'cleycianebjj23@gmail.com', 'jj2', 'resp', 'Cleyciane Araújo'
+where not exists (select 1 from public.convites_staff where email = 'cleycianebjj23@gmail.com' and modalidade = 'jj2')
+  and not exists (select 1 from public.papeis p join auth.users u on u.id = p.user_id where lower(u.email) = 'cleycianebjj23@gmail.com' and p.modalidade = 'jj2');

@@ -5,7 +5,7 @@
 const SUPA_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? Deno.env.get('SUPABASE_SECRET_KEY') ?? '';
 const APP_URL = 'https://ruham816-gif.github.io/academia-app/';
-const MODN = { judo: 'Judô', jj: 'Jiu-Jitsu' };
+const MODN = { judo: 'Judô', jj: 'Jiu-Jitsu', jj2: 'Jiu-Jitsu' };
 const MESES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-token', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
