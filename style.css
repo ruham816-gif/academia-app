@@ -230,3 +230,39 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:16px 0}
 .feed .dl svg{width:16px;height:16px}
 .btn:disabled{opacity:.35;pointer-events:none}
 .nbadge{position:absolute;top:2px;left:50%;margin-left:5px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:#e53935;color:#fff;font:800 10px/17px Inter;font-style:normal;text-align:center;box-shadow:0 0 0 2px #0c0c0f}
+
+/* ===================== COMPUTADOR (tela larga) =====================
+   No celular nada muda. A partir de 1000px: menu lateral, conteúdo largo,
+   listas em colunas e janelas no centro da tela. */
+.desk{display:none!important}
+@media (min-width:1000px){
+  #shell{max-width:none}
+  .bgfx{max-width:none}
+  #shell:not(.desk-app) #app{max-width:480px;margin:0 auto}
+  #shell.desk-app #app{padding-left:250px;padding-bottom:40px}
+  #shell.desk-app .topbar{padding:14px 32px}
+  #shell.desk-app .wrap{max-width:1120px;margin:0 auto;padding:22px 32px 0}
+  #shell.desk-app .wrap.al{max-width:820px}
+  #shell.desk-app .nav{top:0;bottom:0;left:0;transform:none;width:250px;max-width:none;flex-direction:column;justify-content:flex-start;gap:4px;padding:18px 14px 20px;border-top:0;border-right:1px solid var(--line);background:rgba(12,12,15,.96)}
+  #shell.desk-app .nav button{flex:0 0 auto;flex-direction:row;justify-content:flex-start;gap:12px;font-size:14.5px;padding:12px 14px;border-radius:12px;width:100%}
+  #shell.desk-app .nav button:hover{background:rgba(255,255,255,.05);color:#fff}
+  #shell.desk-app .nav button.on{background:rgba(255,255,255,.07)}
+  #shell.desk-app .nav button.on::before{top:50%;left:0;transform:translateY(-50%);width:3px;height:22px}
+  #shell.desk-app .nav .nbadge{position:static;margin-left:auto}
+  .desk{display:flex!important}
+  .nav-brand{align-items:center;gap:10px;padding:4px 6px 18px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+  .nav-brand img{width:44px;height:44px;object-fit:contain}
+  .nav-brand div{display:flex;flex-direction:column;text-align:left}
+  .nav-brand b{font:400 22px/1 'Bebas Neue',sans-serif;letter-spacing:1px;color:#fff}
+  .nav-brand small{color:var(--mut);font-size:12px;margin-top:3px}
+  #shell.desk-app .nav .nav-sair{margin-top:auto;color:#ff8a80}
+  .cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:8px;align-items:start}
+  .cols>*{margin:0!important}
+  .cols>.empty{grid-column:1/-1}
+  #shell.desk-app .grid2{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #shell.desk-app .feed{max-width:680px}
+  .sheet-bg{align-items:center}
+  .sheet{max-width:560px;border-radius:22px;border-bottom:1px solid var(--line);max-height:86vh}
+  .welcome{min-height:auto;padding-top:80px}
+  .choose{gap:16px}
+}

@@ -66,7 +66,7 @@ function quando(ts){const d=new Date(ts),n=new Date();const min=Math.round((n-d)
 const LS={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}};
 let toastT;
 function toast(msg,err){const t=$('#toast');t.className='toast'+(err?' err':'');t.innerHTML=ic(err?'alert':'check')+esc(msg);requestAnimationFrame(()=>t.classList.add('on'));clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),err?4200:2600)}
-function openSheet(html){$('#sheet').innerHTML='<div class="grab"></div>'+html;$('#sheetbg').classList.add('on')}
+function openSheet(html){const sh=$('#sheet');sh.innerHTML='<div class="grab"></div>'+html;sh.scrollTop=0;$('#sheetbg').classList.add('on')}
 function closeSheet(){$('#sheetbg').classList.remove('on')}
 let busyN=0;function busy(v){busyN+=v?1:-1;if(busyN<0)busyN=0;$('#busy').classList.toggle('on',busyN>0)}
 
@@ -77,6 +77,8 @@ const MODS={
   jj2:{nome:'Jiu-Jitsu',prof:'Cleyciane Araújo',titulo:'Prof.ª Cleyciane Araújo',turma:'Professora Cleyciane',logo:'img/jj_logo.webp',fam:'jj'}
 };
 // turmas do mesmo esporte (Jiu-Jitsu do Renan e da Cleyciane) usam as mesmas faixas e o mesmo visual, mas os dados são separados
+// tela de computador (a mesma regra do CSS)
+const DESK=()=>{try{return matchMedia('(min-width: 1000px)').matches}catch(e){return false}};
 const fam=m=>(MODS[m]&&MODS[m].fam)||m;
 const rotResp=m=>m==='jj2'?'Professora responsável':'Professor responsável';
 const nomeMod=m=>MODS[m]?MODS[m].nome+(MODS[m].turma?' · '+MODS[m].turma:''):'';
@@ -112,6 +114,7 @@ let S={mod:LS.get('mod'),scr:'boot',sess:null,ctx:null,role:null,aluno:null,pnam
 function go(o){if(o.tab&&o.tab!==S.tab)S.ch=null;Object.assign(S,o);render()}
 function render(keep){
   if(S.mod&&S.scr!=='escolha')document.body.dataset.mod=fam(S.mod);else document.body.removeAttribute('data-mod');
+  const sh=document.getElementById('shell');if(sh)sh.classList.toggle('desk-app',S.scr==='app');
   const v={boot:vSpin,carregando:vSpin,semconfig:vSemConfig,erro:vErro,escolha:vEscolha,entrada:vEntrada,login:vLogin,cadastro:vCadastro,confirmeEmail:vConfirmeEmail,
     novasenha:vNovaSenha,retorno:vRetorno,semvinculo:vSemVinculo,aguardando:vAguardando,mat:vMat,app:vApp}[S.scr]||vErro;
   $('#app').innerHTML=v();
@@ -290,7 +293,8 @@ function vLogin(){const m=MODS[S.mod];return `<div class="wrap fade" style="padd
   <label class="lbl">Senha</label><input class="in" id="l_senha" type="password" autocomplete="current-password" placeholder="••••••••">
   <button class="btn mt16" type="submit">Entrar</button></form>
   <div style="text-align:center" class="mt12"><button class="link" onclick="esqueci()">Esqueci minha senha</button></div>
-  <div style="text-align:center"><button class="link" onclick="go({scr:'cadastro',cad:{}})">Ainda não tenho conta</button></div></div>`}
+  <div style="text-align:center"><button class="link" onclick="go({scr:'cadastro',cad:{}})">Ainda não tenho conta</button></div>
+  ${DESK()?`<div class="info mt16" style="text-align:left">${ic('shield')}<span><b>Computador da academia?</b> Se o navegador perguntar se quer salvar a senha, escolha <b>Não</b>. Ao terminar, toque em <b>Sair da conta</b>. Depois de 10 minutos parado, o app sai sozinho.</span></div>`:''}</div>`}
 function entrar(){const e=$('#l_email').value.trim(),s=$('#l_senha').value;if(!e||!s){toast('Preencha e-mail e senha',true);return}
   act(async()=>{const r=await q(sb.auth.signInWithPassword({email:e,password:s}));S.sess=r.session;await entrarNoApp()})}
 function esqueci(){const e=($('#l_email')||{}).value;openSheet(`<h3>Recuperar senha</h3><p class="mut">Enviaremos um link para criar uma nova senha.</p>
@@ -376,7 +380,8 @@ function vApp(){const isAl=S.role==='aluno';const blq=bloqueado();if(blq)S.tab='
    :[['painel','Painel','grid'],['chamada','Chamada','check'],['publicar','Publicar','camera'],['comps','Competições','medal']].concat(S.role==='resp'?[['gestao','Gestão','users']]:[]);
   const fn=(isAl?{inicio:aInicio,treinos:aTreinos,ranking:vRanking,mensal:aMensal,perfil:aPerfil}:{painel:pPainel,chamada:pChamada,publicar:pPublicar,comps:pComps,gestao:pGestao})[S.tab]||(isAl?aInicio:pPainel);
   let body;try{body=fn()}catch(e){console.error(e);body=`<div class="empty">Erro ao montar a tela: ${esc(e.message)}</div>`}
-  return topbar()+`<main class="wrap fade">${body}</main><nav class="nav">${tabs.map(t=>`<button class="${S.tab===t[0]?'on':''}" onclick="go({tab:'${t[0]}',sub:null})">${ic(t[2])}<span>${t[1]}</span>${t[0]==='inicio'&&nl?`<i class="nbadge">${nl}</i>`:''}</button>`).join('')}</nav>`}
+  const marca=`<div class="nav-brand desk"><img src="${MODS[S.mod].logo}" alt=""><div><b>${MODS[S.mod].nome}</b><small>${MODS[S.mod].turma||MODS[S.mod].titulo}</small></div></div>`;
+  return topbar()+`<main class="wrap fade${isAl?' al':''}">${body}</main><nav class="nav">${marca}${tabs.map(t=>`<button class="${S.tab===t[0]?'on':''}" onclick="go({tab:'${t[0]}',sub:null})">${ic(t[2])}<span>${t[1]}</span>${t[0]==='inicio'&&nl?`<i class="nbadge">${nl}</i>`:''}</button>`).join('')}<button class="nav-sair desk" onclick="sair()">${ic('logout')}<span>Sair da conta</span></button></nav>`}
 function topbar(){const m=MODS[S.mod],isAl=S.role==='aluno';const ctx=contextos();const alMod=isAl?S.ctx.alunos.filter(a=>a.modalidade===S.mod&&a.status==='ativo'):[];
   const sw=ctx.length>1||alMod.length>1?`<button class="swap" onclick="trocaSheet()">${ic('swap')}Trocar</button>`:'';
   return `<header class="topbar"><img src="${m.logo}" class="tlogo" alt=""><div class="tt"><b>${m.nome}</b><small>${m.turma?m.turma+' · ':''}${isAl?(alMod.length>1?esc(first(S.aluno.nome)):'Área do aluno'):S.role==='resp'?rotResp(S.mod):'Professor auxiliar'}</small></div>${sw}<button class="avatar" onclick="${isAl?(bloqueado()?'contaAlunoSheet()':"go({tab:'perfil',sub:null})"):'contaSheet()'}">${initials(isAl?S.aluno.nome:S.pname)}</button></header>`}
@@ -415,7 +420,7 @@ function ativarNotif(){const e=notifEstado();
 async function sincronizarNotif(){try{if(notifEstado()==='on')await inscreverPush()}catch(e){console.error('notif',e)}}
 async function removerNotif(){try{if(!pushOk())return;const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&await reg.pushManager.getSubscription();
   if(sub)await sb.rpc('remover_inscricao',{p_endpoint:sub.endpoint})}catch(e){}}
-function notifCard(){const e=notifEstado();if(e==='on'||e==='sem-suporte')return '';
+function notifCard(){if(DESK())return '';const e=notifEstado();if(e==='on'||e==='sem-suporte')return '';
   const txt={off:S.role==='resp'?'Ative para ser avisado quando um aluno pedir o link do cartão ou informar um pagamento.':'Ative para receber no celular os avisos da academia e os lembretes de mensalidade.',instalar:'No iPhone, as notificações funcionam com o app instalado: toque em Compartilhar → "Adicionar à Tela de Início" e abra o app pelo ícone.',bloqueado:'As notificações estão bloqueadas para este app. Libere nas configurações do celular.'}[e];
   return `<div class="card mt12"><div class="row">${ic('bell')}<b>Avisos no celular</b></div><p class="mut mt8" style="font-size:13px">${txt}</p>${e==='off'?`<button class="btn sm mt8" onclick="ativarNotif()">${ic('bell')}Ativar notificações</button>`:''}</div>`}
 
@@ -429,7 +434,7 @@ function aInicio(){const D=S.D,a=S.aluno,mi=D.mi;const rc=ordComp(rankRows(D.ran
   ${!contratoOk(a,D.cfg)?`<button class="warnbox" onclick="go({tab:'perfil',sub:'contrato'})">${ic('alert')}<span><b>Contrato aguardando seu aceite.</b><br>Toque para ler e aceitar.</span></button>`:''}
   ${checkinCard()}
   ${faltaDados()?`<button class="warnbox" onclick="go({tab:'perfil',sub:'dados'})">${ic('user')}<span><b>Complete seu cadastro</b><br>Falta ${faltaDados()}. Toque para preencher.</span></button>`:''}
-  ${notifEstado()==='off'&&LS.get('notif_banner2')!=='x'?`<div class="warnbox" style="border-color:rgba(255,255,255,.15);background:var(--card)">${ic('bell')}<span style="flex:1"><b>Receba os avisos no celular</b><br>Avisos da academia e lembretes de mensalidade.<br><button class="btn sm mt8" onclick="ativarNotif()">Ativar</button> <button class="link" onclick="LS.set('notif_banner2','x');render(true)">Agora não</button></span></div>`:''}
+  ${!DESK()&&notifEstado()==='off'&&LS.get('notif_banner2')!=='x'?`<div class="warnbox" style="border-color:rgba(255,255,255,.15);background:var(--card)">${ic('bell')}<span style="flex:1"><b>Receba os avisos no celular</b><br>Avisos da academia e lembretes de mensalidade.<br><button class="btn sm mt8" onclick="ativarNotif()">Ativar</button> <button class="link" onclick="LS.set('notif_banner2','x');render(true)">Agora não</button></span></div>`:''}
   ${atrA.length?`<button class="warnbox" style="border-color:rgba(255,90,90,.45);background:rgba(255,90,90,.08)" onclick="go({tab:'mensal'})">${ic('alert')}<span><b>${atrA.length} mensalidade${atrA.length>1?'s':''} em atraso (${atrA.map(x=>nomeMes(x.competencia).toLowerCase()).join(', ')}).</b><br>Total ${money(atrA.reduce((t,x)=>t+Number(x.valor),0))}. Toque para pagar.</span></button>`:''}
   ${mrow&&st!=='pago'&&!mrow.informado_em?`<button class="warnbox" onclick="go({tab:'mensal'})">${ic('money')}<span><b>Mensalidade de ${nomeMes(mi).toLowerCase()} ${st==='atrasado'?'atrasada':'em aberto'}.</b><br>${D.sit&&D.sit.bloqueio_ativo&&st!=='atrasado'?`Pague até ${br(prazoMens(mrow,D.cfg)).slice(0,5)} para o app não ser bloqueado.`:'Toque para pagar por Pix ou cartão.'}</span></button>`:''}
   ${mrow&&mrow.link_pagamento&&st!=='pago'&&!mrow.informado_em?`<button class="warnbox" style="border-color:rgba(46,204,113,.4);background:rgba(46,204,113,.08)" onclick="go({tab:'mensal'})">${ic('card')}<span><b>Seu link de pagamento chegou.</b><br>Toque para pagar no cartão.</span></button>`:''}
@@ -565,7 +570,7 @@ function aGrad(){const a=S.aluno,g=S.D.grads||[];return `<div class="card prof-h
   <div class="info">${ic('info')}<span>A graduação é atualizada somente pelo professor responsável.</span></div>`}
 function compRow(c,nome){const [n,cls,t]=COL[c.colocacao];return `<div class="li"><div class="medal ${cls}">${t}</div><div class="grow">${nome?esc(nome):esc(c.evento)}<small>${nome?esc(c.evento)+' • ':''}${c.categoria?esc(c.categoria)+' • ':''}${brCurto(c.data)}</small></div>${c.status==='confirmado'?`<span class="badge b-ok">${n}</span>`:'<span class="badge b-warn">Aguardando</span>'}</div>`}
 function aComp(){const l=S.D.comps||[];return `<div class="h1 mt8">Minhas competições</div><button class="btn mt12" onclick="compSheet(false)">${ic('plus')}Enviar resultado</button>
-  <div class="mt12">${l.length?l.map(c=>compRow(c)).join(''):'<div class="empty">Nenhuma competição registrada.</div>'}</div>
+  <div class="mt12 cols">${l.length?l.map(c=>compRow(c)).join(''):'<div class="empty">Nenhuma competição registrada.</div>'}</div>
   <div class="info">${ic('info')}<span>Resultados enviados por você ficam "Aguardando" até um professor confirmar. Só depois contam no ranking.</span></div>`}
 function aContrato(){const a=S.aluno,cfg=S.D.cfg;const ok=contratoOk(a,cfg);return `<div class="h1 mt8">Contrato</div><div class="contract mt12 ctr-txt">${esc(cfg?cfg.contrato_texto:'')}</div>
   ${ok?`<div class="info" style="border-style:solid;border-color:rgba(46,204,113,.35)">${ic('check')}<span>Aceito por <b>${esc(a.contrato_aceito_por)}</b> em ${dataHora(a.contrato_aceito_em)}.</span></div>`
@@ -619,7 +624,7 @@ function pChamada(){const D=S.D;if(!S.chData)S.chData=hoje();const d=S.chData;
   <label class="lbl">Data do treino</label><input class="in sm" type="date" value="${d}" min="${D.mi}" max="${hoje()}" onchange="S.chData=this.value;S.ch=null;render(true)">
   <div class="gap8 mt12"><button class="btn sm ghost" onclick="chTodos(true)">Marcar todos</button><button class="btn sm ghost" onclick="chTodos(false)">Limpar</button></div>
   <p class="mut tiny mt12">Check-in: <b style="color:var(--ok)">${vai} vão</b> • <b style="color:#ff7a7a">${nao} não vão</b> • ${at.length-vai-nao} sem resposta${!salva&&vai?'<br>Quem confirmou já vem marcado. Ajuste no fim da aula e salve.':''}</p></div>
-  <div class="mt12">${at.length?at.map(a=>`<button class="rowch ${S.ch.has(a.id)?'on':''}" id="ch-${a.id}" onclick="tg('${a.id}')"><div class="av">${initials(a.nome)}</div><div class="grow">${esc(a.nome)}<small>${bdot(S.mod,a.faixa)}${faixaNome(S.mod,a.faixa,a.grau)} • ${nMes(a.id)} no mês${ckOf(a.id)?(ckOf(a.id).vai?' • <b style="color:var(--ok)">confirmou</b>':' • <b style="color:#ff7a7a">não vai</b>'):''}${S.role==='resp'&&bloqueadoLocal(a.id)?' • <b style="color:#ff7a7a">bloqueado</b>':''}</small></div><div class="ck">${ic('check')}</div></button>`).join(''):'<div class="empty">Nenhum aluno ativo ainda.</div>'}</div>
+  <div class="mt12 cols">${at.length?at.map(a=>`<button class="rowch ${S.ch.has(a.id)?'on':''}" id="ch-${a.id}" onclick="tg('${a.id}')"><div class="av">${initials(a.nome)}</div><div class="grow">${esc(a.nome)}<small>${bdot(S.mod,a.faixa)}${faixaNome(S.mod,a.faixa,a.grau)} • ${nMes(a.id)} no mês${ckOf(a.id)?(ckOf(a.id).vai?' • <b style="color:var(--ok)">confirmou</b>':' • <b style="color:#ff7a7a">não vai</b>'):''}${S.role==='resp'&&bloqueadoLocal(a.id)?' • <b style="color:#ff7a7a">bloqueado</b>':''}</small></div><div class="ck">${ic('check')}</div></button>`).join(''):'<div class="empty">Nenhum aluno ativo ainda.</div>'}</div>
   ${at.length?`<div class="sticky"><button class="btn" onclick="salvarChamada()">${ic('check')}Salvar chamada</button></div>`:''}`}
 function tg(id){S.ch.has(id)?S.ch.delete(id):S.ch.add(id);document.getElementById('ch-'+id).classList.toggle('on');$('#chc').textContent=S.ch.size}
 function chTodos(v){S.ch=new Set(v?ativos().map(a=>a.id):[]);render(true)}
@@ -713,7 +718,7 @@ function salvarNovo(){const nome=$('#n_nome').value.trim(),nasc=$('#n_nasc').val
     closeSheet();await loadData();render(true);toast('Aluno cadastrado')})}
 function gAlunos(){const l=(S.D.alunos||[]).filter(a=>a.status==='ativo'||a.status==='inativo');const mrow=id=>(S.D.mens||[]).find(x=>x.aluno_id===id);
   return `<div class="h1 mt8">Alunos</div><div class="search mt12">${ic('search')}<input class="in" placeholder="Buscar aluno" oninput="filtra(this.value)"></div>
-  <div class="mt12">${l.length?l.map(a=>`<button class="li fa" style="${a.status==='inativo'?'opacity:.5':''}" data-n="${esc(a.nome.toLowerCase())}" onclick="alunoSheet('${a.id}')"><div class="av">${initials(a.nome)}</div><div class="grow">${esc(a.nome)}<small>${bdot(S.mod,a.faixa)}${faixaNome(S.mod,a.faixa,a.grau)}${a.resp_nome?' • menor':''}${a.status==='inativo'?' • inativo':''}${!a.user_id?' • sem login':''}${valorDe(a.id)?' • '+money(valorDe(a.id).valor):''}</small></div>${a.status==='ativo'?payBadge(statusMens(mrow(a.id),S.D.cfg)):''}</button>`).join(''):'<div class="empty">Nenhum aluno ainda.</div>'}</div>`}
+  <div class="mt12 cols">${l.length?l.map(a=>`<button class="li fa" style="${a.status==='inativo'?'opacity:.5':''}" data-n="${esc(a.nome.toLowerCase())}" onclick="alunoSheet('${a.id}')"><div class="av">${initials(a.nome)}</div><div class="grow">${esc(a.nome)}<small>${bdot(S.mod,a.faixa)}${faixaNome(S.mod,a.faixa,a.grau)}${a.resp_nome?' • menor':''}${a.status==='inativo'?' • inativo':''}${!a.user_id?' • sem login':''}${valorDe(a.id)?' • '+money(valorDe(a.id).valor):''}</small></div>${a.status==='ativo'?payBadge(statusMens(mrow(a.id),S.D.cfg)):''}</button>`).join(''):'<div class="empty">Nenhum aluno ainda.</div>'}</div>`}
 function filtra(v){v=v.toLowerCase();document.querySelectorAll('.fa').forEach(e=>e.style.display=e.dataset.n.includes(v)?'':'none')}
 function alunoSheet(id){const a=(S.D.alunos||[]).find(x=>x.id===id),jj=fam(S.mod)==='jj',D=S.D;const m=(D.mens||[]).find(x=>x.aluno_id===id);const st=statusMens(m,D.cfg);const nPres=(D.pres||[]).filter(p=>p.aluno_id===id).length;const id2=idade(a.nascimento);
   openSheet(`<div class="row"><div class="av" style="width:54px;height:54px;font-size:17px;border:2px solid var(--acc)">${initials(a.nome)}</div><div><h3>${esc(a.nome)}</h3><small class="mut">${id2!=null?id2+' anos':''}${a.resp_nome?' • responsável: '+esc(a.resp_nome):''}</small></div></div>
@@ -802,8 +807,8 @@ function gFin(){const D=S.D,cfg=D.cfg||{preco:0,dia_vencimento:10};const M=S.fin
   <div class="card mt12"><small class="mut">Recebido por forma de pagamento</small><div class="sum3 mt8"><div><b>${met('Cartão')}</b> <small class="mut">Cartão</small></div><div><b>${met('Pix')}</b> <small class="mut">Pix</small></div><div><b>${met('Espécie')}</b> <small class="mut">Espécie</small></div></div></div>
   ${atual?pedidosBloco()+atrasoBloco():''}
   <div class="sec-t">${atual?'Alunos — mês atual':'Alunos — '+mesAno(M).toLowerCase()}</div>
-  ${mens.length?[...mens].sort((x,y)=>ord[statusMens(x,cfg)]-ord[statusMens(y,cfg)]||nomeAluno(x.aluno_id).localeCompare(nomeAluno(y.aluno_id))).map(m=>{const s=statusMens(m,cfg);return `<div class="li"><div class="av" style="width:34px;height:34px;font-size:11px">${initials(nomeAluno(m.aluno_id))}</div><div class="grow" onclick="histSheet('${m.aluno_id}')" style="cursor:pointer">${esc(nomeAluno(m.aluno_id))}<small>${m.status==='pago'?'Pago via '+(m.metodo||'—')+(m.pago_em?' em '+brCurto(m.pago_em.slice(0,10)):''):money(m.valor)+(valorDe(m.aluno_id)?' (valor próprio)':'')+' • vence '+pad(cfg.dia_vencimento)+'/'+M.slice(5,7)}</small></div>${m.status==='pago'?`<button class="badge b-ok" style="border:0" onclick="if(confirmar(this))desfazerPag(${m.id})">Pago</button>`:`<button class="btn sm ok" onclick="pagSheet(${m.id})">Registrar</button>`}</div>`}).join(''):'<div class="empty">Nenhuma mensalidade neste mês.</div>'}
-  <div class="sec-t">Configuração</div>
+  <div class="cols">${mens.length?[...mens].sort((x,y)=>ord[statusMens(x,cfg)]-ord[statusMens(y,cfg)]||nomeAluno(x.aluno_id).localeCompare(nomeAluno(y.aluno_id))).map(m=>{const s=statusMens(m,cfg);return `<div class="li"><div class="av" style="width:34px;height:34px;font-size:11px">${initials(nomeAluno(m.aluno_id))}</div><div class="grow" onclick="histSheet('${m.aluno_id}')" style="cursor:pointer">${esc(nomeAluno(m.aluno_id))}<small>${m.status==='pago'?'Pago via '+(m.metodo||'—')+(m.pago_em?' em '+brCurto(m.pago_em.slice(0,10)):''):money(m.valor)+(valorDe(m.aluno_id)?' (valor próprio)':'')+' • vence '+pad(cfg.dia_vencimento)+'/'+M.slice(5,7)}</small></div>${m.status==='pago'?`<button class="badge b-ok" style="border:0" onclick="if(confirmar(this))desfazerPag(${m.id})">Pago</button>`:`<button class="btn sm ok" onclick="pagSheet(${m.id})">Registrar</button>`}</div>`}).join(''):'<div class="empty">Nenhuma mensalidade neste mês.</div>'}
+  </div><div class="sec-t">Configuração</div>
   <div class="card"><div class="gap8"><div style="flex:1"><label class="lbl" style="margin-top:0">Valor padrão (R$)</label><input class="in sm" id="cf_p" type="number" step="0.01" inputmode="decimal" value="${cfg.preco}"></div><div style="flex:1"><label class="lbl" style="margin-top:0">Vencimento (dia)</label><input class="in sm" id="cf_d" type="number" min="1" max="28" value="${cfg.dia_vencimento}"></div></div>
   <label class="lbl">Chave Pix (aparece para os alunos)</label><input class="in sm" id="cf_pix" autocapitalize="none" placeholder="CPF, celular, e-mail ou chave aleatória" value="${esc(cfg.pix_chave?fmtChave(cfg.pix_chave):'')}">
   <div class="gap8"><div style="flex:2"><label class="lbl">Nome do favorecido</label><input class="in sm" id="cf_pixn" value="${esc(cfg.pix_nome||'')}"></div><div style="flex:1"><label class="lbl">Cidade</label><input class="in sm" id="cf_pixc" value="${esc(cfg.pix_cidade||'Belém')}"></div></div>
@@ -856,4 +861,10 @@ function salvarContrato(){const t=$('#ct_txt').value.trim();if(!t){toast('O cont
 /* ---------- PWA ---------- */
 if('serviceWorker' in navigator&&location.protocol==='https:'){window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{})})}
 
+/* Computador compartilhado: sai sozinho depois de 10 minutos sem uso (só na tela de computador) */
+(function(){let ult=Date.now(),avisou=false;const mexeu=()=>{ult=Date.now();avisou=false};
+  ['pointerdown','keydown','wheel','touchstart'].forEach(ev=>document.addEventListener(ev,mexeu,{passive:true}));
+  setInterval(()=>{if(!S.sess||!DESK())return;const parado=Date.now()-ult;
+    if(parado>=10*60*1000){toast('Você saiu da conta por inatividade');sair()}
+    else if(parado>=9*60*1000&&!avisou){avisou=true;toast('Sem uso há 9 minutos: o app vai sair da conta em 1 minuto')}},15000)})();
 boot();
