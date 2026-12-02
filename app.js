@@ -74,9 +74,9 @@ let busyN=0;function busy(v){busyN+=v?1:-1;if(busyN<0)busyN=0;$('#busy').classLi
 const MODS={
   judo:{nome:'Judô',prof:'Ruhan Silva',titulo:'Prof. Ruhan Silva',logo:'img/judo_logo.webp',fam:'judo'},
   jj:{nome:'Jiu-Jitsu',prof:'Renan Pinheiro',titulo:'Prof. Renan Pinheiro',turma:'Professor Renan',logo:'img/jj_logo.webp',fam:'jj'},
-  jj2:{nome:'Jiu-Jitsu',prof:'Cleyciane Araújo',titulo:'Prof.ª Cleyciane Araújo (Anne)',turma:'Professora Anne',logo:'img/jj_logo.webp',fam:'jj'}
+  jj2:{nome:'Jiu-Jitsu',prof:'Cleyciane Araújo',titulo:'Prof.ª Cleyciane Araújo',turma:'Professora Cleyciane',logo:'img/jj_logo.webp',fam:'jj'}
 };
-// turmas do mesmo esporte (Jiu-Jitsu do Renan e da Anne) usam as mesmas faixas e o mesmo visual, mas os dados são separados
+// turmas do mesmo esporte (Jiu-Jitsu do Renan e da Cleyciane) usam as mesmas faixas e o mesmo visual, mas os dados são separados
 const fam=m=>(MODS[m]&&MODS[m].fam)||m;
 const rotResp=m=>m==='jj2'?'Professora responsável':'Professor responsável';
 const nomeMod=m=>MODS[m]?MODS[m].nome+(MODS[m].turma?' · '+MODS[m].turma:''):'';
@@ -269,7 +269,7 @@ function vErro(){return `<div class="center"><div class="h1">Ops</div><p class="
 function vEscolha(){return `<div class="welcome fade">
   <div><div class="brand">Jiu-Jitsu<span>&amp; Judô</span></div><p class="mut mt12">Escolha sua modalidade</p></div>
   <div class="choose">
-   <button class="mod-card jj" onclick="escolherJJ()"><img src="${MODS.jj.logo}" alt="Logo Jiu-Jitsu"><div><b>Jiu-Jitsu</b><small>Professor Renan ou Professora Anne</small></div></button>
+   <button class="mod-card jj" onclick="escolherJJ()"><img src="${MODS.jj.logo}" alt="Logo Jiu-Jitsu"><div><b>Jiu-Jitsu</b><small>Professor Renan ou Professora Cleyciane</small></div></button>
    <button class="mod-card judo" onclick="escolher('judo')"><img src="${MODS.judo.logo}" alt="Logo Judô"><div><b>Judô</b><small>Prof. ${MODS.judo.prof}</small></div></button>
   </div><div></div></div>`}
 function escolherJJ(){openSheet(`<h3>Jiu-Jitsu</h3><p class="mut">Qual é o seu professor?</p><div class="mt12">
