@@ -266,3 +266,13 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:16px 0}
   .welcome{min-height:auto;padding-top:80px}
   .choose{gap:16px}
 }
+
+/* Turmas e horários */
+.dias{display:flex;gap:6px;flex-wrap:wrap}
+.dias button{width:42px;height:42px;border-radius:12px;font:700 12px Inter;border:1px solid var(--line);color:var(--mut);background:var(--card);cursor:pointer}
+.dias button.on{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff;border-color:transparent}
+.tagt{display:inline-block;font:700 11px Inter;padding:3px 8px;border-radius:999px;background:rgba(46,204,113,.15);color:var(--ok)}
+.tagt.off{background:rgba(255,255,255,.08);color:var(--mut)}
+.swc{appearance:none;-webkit-appearance:none;width:46px;height:28px;border-radius:999px;background:rgba(255,255,255,.15);position:relative;flex:none;cursor:pointer;transition:background .2s;margin:0}
+.swc:after{content:'';position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .2s}
+.swc:checked{background:var(--ok)}.swc:checked:after{left:21px}

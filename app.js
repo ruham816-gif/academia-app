@@ -169,7 +169,8 @@ async function loadData(){const m=S.mod,D={};const mi=mesIni(),prox=addMes(mi,1)
         if(c&&c.path===D.feed.foto_path&&c.exp>Date.now())D.feed.url=c.url;
         else{try{const s=await sb.storage.from('feed').createSignedUrl(D.feed.foto_path,60*60*24);D.feed.url=s.data&&s.data.signedUrl;if(D.feed.url)LS.set('fotoUrl',JSON.stringify({path:D.feed.foto_path,url:D.feed.url,exp:Date.now()+20*3600e3}))}catch(e){}}}}),
     q(sb.rpc('ranking_mes',{p_mod:m,p_mes:mi})).then(r=>D.rank=r||[]),
-    q(sb.rpc('ranking_mes',{p_mod:m,p_mes:ant})).then(r=>D.rankAnt=r||[])
+    q(sb.rpc('ranking_mes',{p_mod:m,p_mes:ant})).then(r=>D.rankAnt=r||[]),
+    qs(sb.from('turmas').select('*').eq('modalidade',m).order('inicio'),[]).then(r=>D.turmas=r||[])
   ];
   if(S.role==='aluno'){const a=S.aluno.id;
     L.push(
@@ -190,7 +191,7 @@ async function loadData(){const m=S.mod,D={};const mi=mesIni(),prox=addMes(mi,1)
       q(sb.from('alunos').select('*').eq('modalidade',m).order('nome')).then(r=>D.alunos=r||[]),
       q(sb.from('presencas').select('aluno_id,data').eq('modalidade',m).gte('data',mi).lt('data',prox)).then(r=>D.pres=r||[]),
       q(sb.from('competicoes').select('*').eq('modalidade',m).or(`status.eq.pendente,data.gte.${mi}`).order('data',{ascending:false})).then(r=>D.comps=r||[]),
-      qs(sb.from('checkins').select('aluno_id,data,vai').eq('modalidade',m).gte('data',mi),[]).then(r=>D.ck=r||[]));
+      qs(sb.from('checkins').select('aluno_id,data,vai,turma_id').eq('modalidade',m).gte('data',mi),[]).then(r=>D.ck=r||[]));
     if(S.role==='resp')L.push(
       q(sb.from('config').select('*').eq('modalidade',m).maybeSingle()).then(r=>D.cfg=r),
       q(sb.from('papeis').select('*').eq('modalidade',m)).then(r=>D.equipe=r||[]),
@@ -203,6 +204,7 @@ async function loadData(){const m=S.mod,D={};const mi=mesIni(),prox=addMes(mi,1)
       (S.finMes&&S.finMes!==mi?q(sb.from('mensalidades').select('*').eq('modalidade',m).eq('competencia',S.finMes)).then(r=>D.finRows=r||[]):Promise.resolve()));
   }
   await Promise.all(L);
+  if(S.role==='aluno'){const t=turmaDe(S.aluno,D.turmas);if(t)D.ckN=await qs(sb.rpc('checkins_turma_hoje',{p_turma:t.id}),D.ckN)}
   if(S.role!=='aluno'){const ids=(D.avisos||[]).map(v=>v.id);D.lidos=ids.length?await qs(sb.from('avisos_lidos').select('aviso_id,aluno_id,lido_em').in('aviso_id',ids),[]):[]}
   // aluno inativo não conta na mensalidade: só fica o que ele já pagou (dinheiro recebido)
   if(S.role==='resp'&&D.mens&&D.alunos){const at=new Set(D.alunos.filter(a=>a.status==='ativo').map(a=>a.id));D.mens=D.mens.filter(x=>x.status==='pago'||at.has(x.aluno_id));D.atr=(D.atr||[]).filter(x=>at.has(x.aluno_id))}
@@ -523,11 +525,38 @@ function informarPag(mid){const met=$('#jp_m .on').textContent;act(async()=>{awa
 function marcarLido(id){act(async()=>{await q(sb.rpc('marcar_aviso_lido',{p_aviso:id,p_aluno:S.aluno.id}));S.D.lidos.add(id);render(true);toast('Leitura confirmada')})}
 function faltaDados(){const a=S.aluno,p=S.D.priv||{};if(!a)return '';const menor=idade(a.nascimento)!=null&&idade(a.nascimento)<18;
   if(menor)return p.resp_cpf?'':'o CPF do responsável';return p.cpf?(a.telefone?'':'o WhatsApp'):'o CPF'}
-function fazerCheckin(vai){act(async()=>{await q(sb.rpc('fazer_checkin',{p_aluno:S.aluno.id,p_vai:vai}));await loadData();render(true);toast(vai?'Presença confirmada. Bom treino!':'Tudo bem, até a próxima!')})}
-function checkinCard(){const D=S.D,ck=D.ck,n=D.ckN||0;const dia=dataExt(hoje()).split(',')[0];
-  return `<div class="card" style="margin-bottom:12px;border-color:${ck?(ck.vai?'rgba(46,204,113,.4)':'rgba(255,255,255,.12)'):'var(--acc)'}"><div class="row" style="justify-content:space-between"><div><small class="mut">Check-in • ${esc(dia)}</small><div style="font-weight:800;font-size:16px;margin-top:2px">${ck?(ck.vai?'Você confirmou presença no treino de hoje':'Você avisou que não vai hoje'):'Você vai treinar hoje?'}</div></div>${ck&&ck.vai?`<div class="medal" style="background:var(--ok);color:#fff">${ic('check')}</div>`:''}</div>
+function fazerCheckin(vai){act(async()=>{await q(sb.rpc('fazer_checkin',{p_aluno:S.aluno.id,p_vai:vai}));S.ckEdit=false;await loadData();render(true);toast(vai?'Presença confirmada. Bom treino!':'Tudo bem, até a próxima!')})}
+function checkinCard(){const D=S.D,ck=D.ck,n=D.ckN||0;const dia=dataExt(hoje()).split(',')[0];const T=D.turmas||[];
+  const cheio=(sub,rod)=>`<div class="card" style="margin-bottom:12px;border-color:${ck?(ck.vai?'rgba(46,204,113,.4)':'rgba(255,255,255,.12)'):'var(--acc)'}"><div class="row" style="justify-content:space-between"><div><small class="mut">${sub}</small><div style="font-weight:800;font-size:16px;margin-top:2px">${ck?(ck.vai?'Você confirmou presença no treino de hoje':'Você avisou que não vai hoje'):'Você vai treinar hoje?'}</div></div>${ck&&ck.vai?`<div class="medal" style="background:var(--ok);color:#fff">${ic('check')}</div>`:''}</div>
   <div class="gap8 mt12"><button class="btn sm ${ck&&ck.vai?'ok':ck?'ghost':''}" style="flex:1" onclick="fazerCheckin(true)">${ic('check')}Vou</button><button class="btn sm ${ck&&!ck.vai?'danger':'ghost'}" style="flex:1" onclick="fazerCheckin(false)">${ic('x')}Não vou</button></div>
-  <p class="mut tiny mt8">${n} aluno${n!==1?'s':''} confirmado${n!==1?'s':''} para hoje</p></div>`}
+  <p class="mut tiny mt8">${rod}</p></div>`;
+  const conf=`${n} aluno${n!==1?'s':''} confirmado${n!==1?'s':''}`;
+  if(!T.length)return cheio(`Check-in • ${esc(dia)}`,conf+' para hoje');  // professor sem turmas cadastradas: como antes
+  const a=S.aluno,at=T.filter(t=>t.ativa);
+  if(!a.turma_id&&at.length>1)return `<div class="card" style="margin-bottom:12px;border-color:var(--acc)"><small class="mut">Check-in</small><div style="font-weight:800;font-size:16px;margin-top:2px">Qual é a sua turma?</div>
+    <div class="mt12" style="display:grid;gap:8px">${at.map(t=>`<button class="btn sm ghost" onclick="escolherTurma(${t.id})">${esc(t.nome)} • ${diasCurto(t.dias)} • ${hm(t.inicio)}</button>`).join('')}</div>
+    <p class="mut tiny mt8">Você escolhe uma vez. Para mudar depois, fale com o professor.</p></div>`;
+  const t=turmaDe(a);if(!t||!t.ativa||!t.dias.includes(dowDe(hoje())))return '';  // dia sem treino: não aparece
+  const aberto=ckAberto(t),h=hm(t.inicio);
+  if(ck&&(!S.ckEdit||!aberto)){
+    if(ck.vai)return `<div class="card" style="margin-bottom:12px;border-color:rgba(46,204,113,.45)"><div class="row" style="justify-content:space-between"><b style="font-size:16px;color:var(--ok);display:flex;align-items:center;gap:6px">${ic('check')}Você vai hoje às ${h}</b>${aberto?`<button class="link" style="font-size:13px" onclick="S.ckEdit=true;render(true)">Mudar</button>`:''}</div></div>`;
+    return aberto?`<div class="card" style="margin-bottom:12px"><div class="row" style="justify-content:space-between"><b style="font-size:16px;color:var(--mut);display:flex;align-items:center;gap:6px">${ic('x')}Você não vai hoje</b><button class="link" style="font-size:13px" onclick="S.ckEdit=true;render(true)">Mudar</button></div></div>`:'';
+  }
+  if(!aberto)return '';  // passou do prazo (1 hora antes do treino)
+  return cheio(`Check-in • ${esc(dia)} • treino às ${h}`,`Check-in até <b style="color:#fff">${prazoCk(t)}</b> • ${conf}`)}
+const DSEM=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'],DSEML=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
+const hm=t=>String(t||'').slice(0,5);
+const dowDe=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).getDay()};
+const ordDias=d=>[...d].sort((a,b)=>((a+6)%7)-((b+6)%7));
+const diasTxt=d=>ordDias(d).map(x=>DSEML[x]).join(' • ');
+const diasCurto=d=>ordDias(d).map(x=>DSEM[x]).join(', ');
+function turmaDe(a,T){T=T||S.D.turmas||[];if(!a)return null;if(a.turma_id)return T.find(t=>t.id===a.turma_id)||null;const at=T.filter(t=>t.ativa);return at.length===1?at[0]:null}
+const turmaIdDe=a=>{const t=turmaDe(a);return t?t.id:null};
+const minDe=h=>{const [a,b]=hm(h).split(':').map(Number);return a*60+b};
+const prazoCk=t=>{const m=minDe(t.inicio)-60;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
+const ckAberto=t=>{const n=new Date();return n.getHours()*60+n.getMinutes()<=minDe(t.inicio)-60};
+function turmasDia(d){return (S.D.turmas||[]).filter(t=>t.ativa&&t.dias.includes(dowDe(d))).sort((x,y)=>hm(x.inicio).localeCompare(hm(y.inicio)))}
+function escolherTurma(id){act(async()=>{await q(sb.rpc('escolher_turma',{p_aluno:S.aluno.id,p_turma:id}));await loadData();render(true);toast('Turma escolhida')})}
 const online=()=>!!(S.D.cfg&&S.D.cfg.infinitepay_handle);
 function pagarOnline(mid){act(async()=>{const r=await sb.functions.invoke('pagamento',{body:{aluno_id:S.aluno.id,mensalidade_id:mid||null}});
   if(r.error){let msg=r.error.message;try{const b=await r.error.context.json();msg=b.erro||msg}catch(e){}throw new Error(msg)}
@@ -626,20 +655,27 @@ function pPainel(){if(S.sub==='ranking')return backBar('Painel')+vRanking();
   ${resp?notifCard():`<div class="info">${ic('shield')}<span>Acesso de auxiliar: chamada, fotos, avisos e competições. Graduação, matrículas e valores ficam com o professor responsável.</span></div>`}
   ${instalarCard()}`}
 function pChamada(){const D=S.D;if(!S.chData)S.chData=hoje();const d=S.chData;
-  const ckd=(D.ck||[]).filter(c=>c.data===d);const ckOf=id=>ckd.find(c=>c.aluno_id===id);const vai=ckd.filter(c=>c.vai).length,nao=ckd.filter(c=>!c.vai).length;
-  const ordem=a=>{const c=ckOf(a.id);return c?(c.vai?0:2):1};const at=[...ativos()].sort((x,y)=>ordem(x)-ordem(y)||x.nome.localeCompare(y.nome));
-  const salva=(D.pres||[]).some(p=>p.data===d);
-  if(!S.ch)S.ch=salva?new Set((D.pres||[]).filter(p=>p.data===d).map(p=>p.aluno_id)):new Set(ckd.filter(c=>c.vai).map(c=>c.aluno_id));
+  const TD=turmasDia(d);let tsel=null;
+  if(TD.length){if(!TD.some(t=>t.id===S.chTurma)){const n=new Date(),ag=String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0');S.chTurma=((d===hoje()&&TD.find(t=>hm(t.fim)>=ag))||TD[0]).id;S.ch=null}tsel=TD.find(t=>t.id===S.chTurma)}
+  const lista=tsel?ativos().filter(a=>{const t=turmaIdDe(a);return !t||t===tsel.id}):ativos();S.chIds=new Set(lista.map(a=>a.id));
+  const ckd=(D.ck||[]).filter(c=>c.data===d&&S.chIds.has(c.aluno_id));const ckOf=id=>ckd.find(c=>c.aluno_id===id);const vai=ckd.filter(c=>c.vai).length,nao=ckd.filter(c=>!c.vai).length;
+  const ordem=a=>{const c=ckOf(a.id);return c?(c.vai?0:2):1};const at=[...lista].sort((x,y)=>ordem(x)-ordem(y)||x.nome.localeCompare(y.nome));
+  const presD=(D.pres||[]).filter(p=>p.data===d&&S.chIds.has(p.aluno_id));const salva=presD.length>0;
+  if(!S.ch)S.ch=salva?new Set(presD.map(p=>p.aluno_id)):new Set(ckd.filter(c=>c.vai).map(c=>c.aluno_id));
   const nMes=id=>(D.pres||[]).filter(p=>p.aluno_id===id).length;
+  const turmaUI=TD.length>1?`<label class="lbl">Turma</label><div class="seg">${TD.map(t=>`<button class="${t.id===S.chTurma?'on':''}" onclick="S.chTurma=${t.id};S.ch=null;render(true)">${esc(t.nome)} • ${hm(t.inicio)}</button>`).join('')}</div>`
+    :tsel?`<p class="mut mt8" style="font-size:14px">Turma <b style="color:#fff">${esc(tsel.nome)}</b> • ${hm(tsel.inicio)} às ${hm(tsel.fim)}</p>`
+    :(D.turmas||[]).length?`<p class="mut tiny mt8">Nenhuma turma treina neste dia. Aparecem todos os alunos.</p>`:'';
   return `<div class="card"><div class="ch-head"><div><small class="mut">${dataExt(d)}</small><div class="h1" style="font-size:28px;margin-top:4px">Chamada</div></div><div style="text-align:right"><div class="ch-count" id="chc">${S.ch.size}</div><small class="mut">de ${at.length}</small></div></div>
+  ${turmaUI}
   <label class="lbl">Data do treino</label><input class="in sm" type="date" value="${d}" min="${D.mi}" max="${hoje()}" onchange="S.chData=this.value;S.ch=null;render(true)">
   <div class="gap8 mt12"><button class="btn sm ghost" onclick="chTodos(true)">Marcar todos</button><button class="btn sm ghost" onclick="chTodos(false)">Limpar</button></div>
   <p class="mut tiny mt12">Check-in: <b style="color:var(--ok)">${vai} vão</b> • <b style="color:#ff7a7a">${nao} não vão</b> • ${at.length-vai-nao} sem resposta${!salva&&vai?'<br>Quem confirmou já vem marcado. Ajuste no fim da aula e salve.':''}</p></div>
-  <div class="mt12 cols">${at.length?at.map(a=>`<button class="rowch ${S.ch.has(a.id)?'on':''}" id="ch-${a.id}" onclick="tg('${a.id}')"><div class="av">${initials(a.nome)}</div><div class="grow">${esc(a.nome)}<small>${bdot(S.mod,a.faixa)}${faixaNome(S.mod,a.faixa,a.grau)} • ${nMes(a.id)} no mês${ckOf(a.id)?(ckOf(a.id).vai?' • <b style="color:var(--ok)">confirmou</b>':' • <b style="color:#ff7a7a">não vai</b>'):''}${S.role==='resp'&&bloqueadoLocal(a.id)?' • <b style="color:#ff7a7a">bloqueado</b>':''}</small></div><div class="ck">${ic('check')}</div></button>`).join(''):'<div class="empty">Nenhum aluno ativo ainda.</div>'}</div>
+  <div class="mt12 cols">${at.length?at.map(a=>`<button class="rowch ${S.ch.has(a.id)?'on':''}" id="ch-${a.id}" onclick="tg('${a.id}')"><div class="av">${initials(a.nome)}</div><div class="grow">${esc(a.nome)}<small>${bdot(S.mod,a.faixa)}${faixaNome(S.mod,a.faixa,a.grau)} • ${nMes(a.id)} no mês${tsel&&!turmaIdDe(a)?' • <b style="color:var(--warn)">sem turma</b>':''}${ckOf(a.id)?(ckOf(a.id).vai?' • <b style="color:var(--ok)">confirmou</b>':' • <b style="color:#ff7a7a">não vai</b>'):''}${S.role==='resp'&&bloqueadoLocal(a.id)?' • <b style="color:#ff7a7a">bloqueado</b>':''}</small></div><div class="ck">${ic('check')}</div></button>`).join(''):'<div class="empty">Nenhum aluno nesta turma.</div>'}</div>
   ${at.length?`<div class="sticky"><button class="btn" onclick="salvarChamada()">${ic('check')}Salvar chamada</button></div>`:''}`}
 function tg(id){S.ch.has(id)?S.ch.delete(id):S.ch.add(id);document.getElementById('ch-'+id).classList.toggle('on');$('#chc').textContent=S.ch.size}
-function chTodos(v){S.ch=new Set(v?ativos().map(a=>a.id):[]);render(true)}
-function salvarChamada(){const d=S.chData,D=S.D;const antes=new Set((D.pres||[]).filter(p=>p.data===d).map(p=>p.aluno_id));
+function chTodos(v){S.ch=new Set(v?[...(S.chIds||new Set(ativos().map(a=>a.id)))]:[]);render(true)}
+function salvarChamada(){const d=S.chData,D=S.D,vis=S.chIds||new Set(ativos().map(a=>a.id));const antes=new Set((D.pres||[]).filter(p=>p.data===d&&vis.has(p.aluno_id)).map(p=>p.aluno_id));
   const add=[...S.ch].filter(id=>!antes.has(id)),del=[...antes].filter(id=>!S.ch.has(id));
   act(async()=>{if(add.length)await q(sb.from('presencas').upsert(add.map(id=>({aluno_id:id,data:d,modalidade:S.mod})),{onConflict:'aluno_id,data',ignoreDuplicates:true}));
     if(del.length)await q(sb.from('presencas').delete().eq('data',d).in('aluno_id',del));
@@ -688,7 +724,7 @@ function confComp(id,v){act(async()=>{if(v)await q(sb.from('competicoes').update
   await loadData();render(true);toast(v?'Confirmado — já conta no ranking':'Resultado recusado')})}
 
 /* ---------- GESTÃO (responsável) ---------- */
-function pGestao(){if(S.role!=='resp')return '';if(!S.sub)S.finMes=null;if(S.sub)return backBar('Gestão')+({mats:gMats,alunos:gAlunos,fin:gFin,equipe:gEquipe,contratos:gContratos}[S.sub]||gMats)();
+function pGestao(){if(S.role!=='resp')return '';if(!S.sub)S.finMes=null;if(S.sub)return backBar('Gestão')+({mats:gMats,alunos:gAlunos,fin:gFin,equipe:gEquipe,contratos:gContratos,turmas:gTurmas}[S.sub]||gMats)();
   const D=S.D;const at=ativos();const mens=D.mens||[];const rec=mens.filter(x=>x.status==='pago').reduce((t,x)=>t+Number(x.valor),0);const ab=mens.filter(x=>x.status!=='pago').reduce((t,x)=>t+Number(x.valor),0);const abAnt=(D.atr||[]).reduce((t,x)=>t+Number(x.valor),0);
   const ac=at.filter(a=>contratoOk(a,D.cfg)).length;const mats=(D.alunos||[]).filter(a=>a.status==='pendente').length;const aux=(D.equipe||[]).filter(x=>x.papel==='aux').length;
   return `<div class="hello"><small>Somente professor responsável</small><h1 class="h1">Gestão</h1></div>
@@ -696,6 +732,7 @@ function pGestao(){if(S.role!=='resp')return '';if(!S.sub)S.finMes=null;if(S.sub
   <div class="grid2 mt12">
    <button class="tile" onclick="go({sub:'mats'})">${mats?`<span class="cnt">${mats}</span>`:''}${ic('file')}<b>Matrículas</b><small>${mats} aguardando</small></button>
    <button class="tile" onclick="go({sub:'alunos'})">${ic('users')}<b>Alunos</b><small>${at.length} ativos</small></button>
+   <button class="tile" onclick="go({sub:'turmas'})">${ic('clock')}<b>Turmas</b><small>${(S.D.turmas||[]).filter(t=>t.ativa).length||'Cadastrar'} ${(S.D.turmas||[]).filter(t=>t.ativa).length===1?'turma ativa':(S.D.turmas||[]).filter(t=>t.ativa).length?'turmas ativas':'horários'}</small></button>
    <button class="tile" onclick="go({sub:'fin'})">${ic('money')}<b>Financeiro</b><small>Mensalidades</small></button>
    <button class="tile" onclick="go({sub:'contratos'})">${ic('shield')}<b>Contratos</b><small>${ac} de ${at.length} aceitos</small></button>
    <button class="tile" onclick="go({sub:'equipe'})">${ic('user')}<b>Equipe</b><small>${aux} auxiliar${aux!==1?'es':''}</small></button>
@@ -729,7 +766,34 @@ function salvarNovo(){const nome=$('#n_nome').value.trim(),nasc=$('#n_nasc').val
     closeSheet();await loadData();render(true);toast('Aluno cadastrado')})}
 function gAlunos(){const l=(S.D.alunos||[]).filter(a=>a.status==='ativo'||a.status==='inativo');const mrow=id=>(S.D.mens||[]).find(x=>x.aluno_id===id);
   return `<div class="h1 mt8">Alunos</div><div class="search mt12">${ic('search')}<input class="in" placeholder="Buscar aluno" oninput="filtra(this.value)"></div>
-  <div class="mt12 cols">${l.length?l.map(a=>`<button class="li fa" style="${a.status==='inativo'?'opacity:.5':''}" data-n="${esc(a.nome.toLowerCase())}" onclick="alunoSheet('${a.id}')"><div class="av">${initials(a.nome)}</div><div class="grow">${esc(a.nome)}<small>${bdot(S.mod,a.faixa)}${faixaNome(S.mod,a.faixa,a.grau)}${a.resp_nome?' • menor':''}${a.status==='inativo'?' • inativo':''}${!a.user_id?' • sem login':''}${valorDe(a.id)?' • '+money(valorDe(a.id).valor):''}</small></div>${a.status==='ativo'?payBadge(statusMens(mrow(a.id),S.D.cfg)):''}</button>`).join(''):'<div class="empty">Nenhum aluno ainda.</div>'}</div>`}
+  <div class="mt12 cols">${l.length?l.map(a=>`<button class="li fa" style="${a.status==='inativo'?'opacity:.5':''}" data-n="${esc(a.nome.toLowerCase())}" onclick="alunoSheet('${a.id}')"><div class="av">${initials(a.nome)}</div><div class="grow">${esc(a.nome)}<small>${bdot(S.mod,a.faixa)}${faixaNome(S.mod,a.faixa,a.grau)}${(S.D.turmas||[]).length>1&&a.status==='ativo'?(turmaDe(a)?' • '+esc(turmaDe(a).nome):' • <b style="color:var(--warn)">sem turma</b>'):''}${a.resp_nome?' • menor':''}${a.status==='inativo'?' • inativo':''}${!a.user_id?' • sem login':''}${valorDe(a.id)?' • '+money(valorDe(a.id).valor):''}</small></div>${a.status==='ativo'?payBadge(statusMens(mrow(a.id),S.D.cfg)):''}</button>`).join(''):'<div class="empty">Nenhum aluno ainda.</div>'}</div>`}
+function gTurmas(){const T=S.D.turmas||[],al=ativos();const nAl=t=>al.filter(a=>turmaIdDe(a)===t.id).length;const sem=T.filter(t=>t.ativa).length>1?al.filter(a=>!a.turma_id).length:0;
+  return `<div class="h1 mt8">Turmas e horários</div><p class="mut" style="margin:6px 0 14px">Cada aluno faz check-in no horário da turma dele, até 1 hora antes do treino.</p>
+  ${sem?`<div class="warnbox" style="margin-bottom:12px">${ic('alert')}<span><b>${sem} aluno${sem>1?'s':''} sem turma.</b> Ele${sem>1?'s':''} escolhe${sem>1?'m':''} a turma no próximo acesso, ou você define na ficha (Gestão → Alunos).</span></div>`:''}
+  <div class="cols">${T.map(t=>`<div class="card" style="margin-bottom:10px${t.ativa?'':';opacity:.75'}"><div class="row" style="justify-content:space-between"><b style="font-size:16px">${esc(t.nome)}</b><span class="tagt ${t.ativa?'':'off'}">${t.ativa?'Ativa':'Pausada'}</span></div>
+    <div style="font:800 20px Inter;margin-top:8px">${hm(t.inicio)} – ${hm(t.fim)}</div><div class="mut" style="font-size:13px;margin-top:2px">${diasTxt(t.dias)}</div>
+    <small class="mut">${nAl(t)} aluno${nAl(t)!==1?'s':''} • check-in até ${prazoCk(t)}</small>
+    <button class="btn sm ghost mt12" style="width:100%" onclick="turmaSheet(${t.id})">Editar</button></div>`).join('')}</div>
+  ${T.length?'':`<div class="empty">Nenhuma turma cadastrada. Enquanto não houver turmas, o check-in fica aberto todos os dias.</div>`}
+  <button class="btn mt12" onclick="turmaSheet(0)">${ic('plus')}Nova turma</button>
+  <div class="info">${ic('info')}<span>Turma <b>pausada</b> não aparece para os alunos. Quando começar, é só ativar.</span></div>`}
+function turmaSheet(id){const t=id?(S.D.turmas||[]).find(x=>x.id===id):{nome:'',dias:[1,3,5],inicio:'19:00',fim:'20:00',ativa:true};if(!t)return;S.tDias=new Set(t.dias);
+  openSheet(`<h3>${id?'Editar turma':'Nova turma'}</h3>
+  <label class="lbl">Nome da turma</label><input class="in sm" id="t_nome" maxlength="40" placeholder="Ex.: Adulto, Infantil, Kids" value="${esc(t.nome)}">
+  <label class="lbl">Dias de treino</label><div class="dias">${[1,2,3,4,5,6,0].map(d=>`<button type="button" class="${S.tDias.has(d)?'on':''}" onclick="S.tDias.has(${d})?S.tDias.delete(${d}):S.tDias.add(${d});this.classList.toggle('on')">${DSEM[d]}</button>`).join('')}</div>
+  <div class="gap8"><div class="grow"><label class="lbl">Começa</label><input class="in sm" id="t_ini" type="time" value="${hm(t.inicio)}"></div><div class="grow"><label class="lbl">Termina</label><input class="in sm" id="t_fim" type="time" value="${hm(t.fim)}"></div></div>
+  <label class="row mt16" style="justify-content:space-between;gap:12px;cursor:pointer"><span><b>Turma ativa</b><br><small class="mut">Aparece para os alunos fazerem check-in</small></span><input type="checkbox" class="swc" id="t_ativa" ${t.ativa?'checked':''}></label>
+  <button class="btn mt16" onclick="salvarTurma(${id||0})">${ic('check')}Salvar turma</button>
+  ${id?`<button class="btn ghost mt8" style="color:#ff7a7a;border-color:rgba(255,90,90,.45)" onclick="excluirTurma(${id},this)">${ic('x')}Excluir turma</button>`:''}
+  <button class="btn ghost mt8" onclick="closeSheet()">Cancelar</button>`)}
+function salvarTurma(id){const nome=($('#t_nome').value||'').trim(),ini=$('#t_ini').value,fim=$('#t_fim').value,dias=[...S.tDias];
+  if(!nome)return toast('Coloque o nome da turma',true);if(!dias.length)return toast('Escolha pelo menos um dia',true);
+  if(!ini||!fim)return toast('Preencha os horários',true);if(fim<=ini)return toast('O fim precisa ser depois do começo',true);
+  const obj={nome,dias,inicio:ini,fim,ativa:$('#t_ativa').checked};
+  act(async()=>{if(id)await q(sb.from('turmas').update(obj).eq('id',id));else await q(sb.from('turmas').insert({...obj,modalidade:S.mod}));
+    closeSheet();await loadData();render(true);toast(id?'Turma atualizada':'Turma criada')})}
+function excluirTurma(id,btn){if(!btn.dataset.c){btn.dataset.c=1;btn.innerHTML=ic('alert')+'Toque de novo para excluir';setTimeout(()=>{if(btn.isConnected){delete btn.dataset.c;btn.innerHTML=ic('x')+'Excluir turma'}},4000);return}
+  act(async()=>{await q(sb.from('turmas').delete().eq('id',id));closeSheet();await loadData();render(true);toast('Turma excluída')})}
 function filtra(v){v=v.toLowerCase();document.querySelectorAll('.fa').forEach(e=>e.style.display=e.dataset.n.includes(v)?'':'none')}
 function alunoSheet(id){const a=(S.D.alunos||[]).find(x=>x.id===id),jj=fam(S.mod)==='jj',D=S.D;const m=(D.mens||[]).find(x=>x.aluno_id===id);const st=statusMens(m,D.cfg);const nPres=(D.pres||[]).filter(p=>p.aluno_id===id).length;const id2=idade(a.nascimento);
   openSheet(`<div class="row"><div class="av" style="width:54px;height:54px;font-size:17px;border:2px solid var(--acc)">${initials(a.nome)}</div><div><h3>${esc(a.nome)}</h3><small class="mut">${id2!=null?id2+' anos':''}${a.resp_nome?' • responsável: '+esc(a.resp_nome):''}</small></div></div>
@@ -740,6 +804,7 @@ function alunoSheet(id){const a=(S.D.alunos||[]).find(x=>x.id===id),jj=fam(S.mod
     return lin('Nascimento',a.nascimento?br(a.nascimento):'—')+lin('CPF',p.cpf?fmtCpf(p.cpf):'<span style="color:var(--warn)">não informado</span>')+lin('WhatsApp',wa(a.telefone))
      +(a.resp_nome?lin('Responsável',esc(a.resp_nome)+(a.resp_parentesco?' ('+esc(a.resp_parentesco)+')':''))+lin('CPF do responsável',p.resp_cpf?fmtCpf(p.resp_cpf):'<span style="color:var(--warn)">não informado</span>')+lin('WhatsApp do responsável',wa(a.resp_telefone)):'')
      +lin('E-mail de acesso',esc(a.email_acesso||'—'))})()}
+  ${(D.turmas||[]).length?`<hr class="sep"><b>Turma</b><div class="radio mt8">${D.turmas.map(t=>`<button class="${turmaIdDe(a)===t.id?'on':''}" onclick="setCampo('${a.id}',{turma_id:${t.id}})">${esc(t.nome)}<br><small>${diasCurto(t.dias)} • ${hm(t.inicio)}${t.ativa?'':' • pausada'}</small></button>`).join('')}</div>${!a.turma_id&&!turmaDe(a)?'<small style="color:var(--warn)">Sem turma: escolha uma para o aluno fazer check-in.</small>':''}`:''}
   <hr class="sep"><b>Graduação</b>${belt(S.mod,a.faixa,a.grau,240)}
   <div class="gap8"><div style="flex:2"><label class="lbl">Faixa</label><select class="in" id="g_f">${BELTS[S.mod].map((b,i)=>`<option value="${i}" ${i===a.faixa?'selected':''}>${b[0]}</option>`).join('')}</select></div>
   ${jj?`<div style="flex:1"><label class="lbl">Grau</label><select class="in" id="g_g">${[0,1,2,3,4].map(g=>`<option ${g===a.grau?'selected':''}>${g}</option>`).join('')}</select></div>`:''}</div>
