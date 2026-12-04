@@ -276,3 +276,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:16px 0}
 .swc{appearance:none;-webkit-appearance:none;width:46px;height:28px;border-radius:999px;background:rgba(255,255,255,.15);position:relative;flex:none;cursor:pointer;transition:background .2s;margin:0}
 .swc:after{content:'';position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .2s}
 .swc:checked{background:var(--ok)}.swc:checked:after{left:21px}
+.drow{display:flex;align-items:center;gap:8px;margin-top:8px}
+.drow button{width:52px;height:42px;flex:none;border-radius:12px;font:700 12px Inter;border:1px solid var(--line);color:var(--mut);background:var(--card);cursor:pointer}
+.drow button.on{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff;border-color:transparent}
+.drow.off{opacity:.55}.drow .in{flex:1;min-width:0;margin:0}
