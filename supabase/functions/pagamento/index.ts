@@ -64,7 +64,13 @@ async function confirmar(order_nsu, info) {
     parcelas: chk.installments ?? null, transaction_nsu: info.transaction_nsu ?? null, slug: info.slug ?? null,
     receipt_url: info.receipt_url ?? p.receipt_url ?? null, pago_em: agora
   }).eq('order_nsu', order_nsu);
-  if (m.status !== 'pago') await admin.from('mensalidades').update({ status: 'pago', metodo, pago_em: agora, registrado_por: null }).eq('id', m.id);
+  if (m.status !== 'pago') {
+    await admin.from('mensalidades').update({ status: 'pago', metodo, pago_em: agora, registrado_por: null }).eq('id', m.id);
+    try { // avisa o professor no celular (uma vez só)
+      await fetch(`${SUPA_URL}/functions/v1/notificar`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ acao: 'pago_online', mensalidade_id: m.id }) });
+    } catch (e) { console.error('aviso professor', e); }
+  }
   return { ok: true, metodo };
 }
 
@@ -95,13 +101,13 @@ async function criar(user, body) {
 
   const nomeMod = a.modalidade === 'judo' ? 'Judô' : 'Jiu-Jitsu';
   const mes = MESES[Number(String(m.competencia).slice(5, 7)) - 1] + '/' + String(m.competencia).slice(0, 4);
-  const order_nsu = `men${m.id}-${Date.now()}`;
+  const order_nsu = `men${m.id}-${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
   const payload = {
     handle,
     items: [{ quantity: 1, price: centavos, description: `Mensalidade ${nomeMod} ${mes} - ${a.nome}`.slice(0, 120) }],
     order_nsu,
     redirect_url: APP_URL + '?pagamento=retorno',
-    webhook: { url: `${SUPA_URL}/functions/v1/pagamento`, events: ['paid'] },
+    webhook_url: `${SUPA_URL}/functions/v1/pagamento`,
     customer: { name: (a.acesso === 'responsavel' && a.resp_nome) ? a.resp_nome : a.nome, email: user.email }
   };
   const r = await fetch(IP + '/links', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });

@@ -167,6 +167,31 @@ async function avisoPagamento(user, tipo, mid, vapid) {
   return { ok: true, enviados };
 }
 
+// Mensalidade paga pelo app (InfinitePay): avisa o professor responsável.
+// Não precisa de login: só avisa se o banco confirmar que foi pago pelo app, e uma vez só.
+async function avisoPagoOnline(mid, vapid) {
+  if (!mid) return { ok: false };
+  const { data: m } = await admin.from('mensalidades').select('*').eq('id', mid).maybeSingle();
+  if (!m || m.status !== 'pago') return { ok: false };
+  const { data: po } = await admin.from('pagamentos_online').select('capture_method,pago_em').eq('mensalidade_id', mid).eq('status', 'pago')
+    .order('pago_em', { ascending: false }).limit(1).maybeSingle();
+  if (!po) return { ok: false };
+  const { data: a } = await admin.from('alunos').select('nome').eq('id', m.aluno_id).maybeSingle();
+  const { data: resps } = await admin.from('papeis').select('user_id').eq('modalidade', m.modalidade).eq('papel', 'resp');
+  const mes = MESES[Number(String(m.competencia).slice(5, 7)) - 1];
+  const mod = MODN[m.modalidade] || '';
+  const nome = String(a?.nome || 'Aluno').split(' ')[0];
+  const metodo = po.capture_method === 'pix' ? 'Pix' : 'cartão';
+  const msg = { titulo: 'Mensalidade paga pelo app', corpo: `${mod} • ${nome} pagou a mensalidade de ${mes} pelo app (${metodo}). Já está confirmado.` };
+  let enviados = 0;
+  for (const u of [...new Set((resps || []).map(r => r.user_id))]) {
+    const { error } = await admin.from('notificacoes_log').insert({ chave: `pago_online:${mid}:${u}`, user_id: u });
+    if (error) continue; // já avisado
+    enviados += await enviarPara(u, { ...msg, url: APP_URL + '#financeiro', tag: `pago_online${mid}` }, vapid);
+  }
+  return { ok: true, enviados };
+}
+
 // Novo aviso publicado pelo professor: notifica no celular todos os alunos ativos da modalidade
 async function avisoNovo(user, avisoId, vapid) {
   if (!avisoId) return { ok: false };
@@ -219,6 +244,9 @@ Deno.serve(async (req) => {
       const user = await usuario(req);
       if (!user) return json({ erro: 'Faça login novamente.' }, 401);
       return json(await avisoNovo(user, Number(body.aviso_id), vapid));
+    }
+    if (body.acao === 'pago_online') {
+      return json(await avisoPagoOnline(Number(body.mensalidade_id), vapid));
     }
     if (body.acao === 'aviso') {
       const user = await usuario(req);

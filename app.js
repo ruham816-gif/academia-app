@@ -265,7 +265,7 @@ function vRetorno(){const r=S.ret||{};
   return `<div class="center"><div class="okbig" style="${ok?'':'background:linear-gradient(135deg,#d99a00,#f5b400);box-shadow:0 0 50px rgba(245,180,0,.4)'}">${ic(ok?'check':'refresh')}</div>
   <div class="h1">${ok?'Pagamento confirmado!':'Pagamento recebido'}</div>
   <p class="mut mt12">${ok?`Sua mensalidade já aparece como paga${r.metodo?' ('+esc(r.metodo)+')':''}. Obrigado!`:'A InfinitePay ainda está confirmando. Em instantes a mensalidade aparece como paga no app.'}</p>
-  <button class="btn mt16" style="max-width:280px" onclick="continuarRetorno()">Continuar</button></div>`}
+  ${S.sess?`<button class="btn mt16" style="max-width:280px" onclick="continuarRetorno()">Continuar</button>`:`<p class="mut mt16"><b style="color:#fff">Pode fechar esta janela</b> para voltar ao app.</p><button class="link mt12" onclick="continuarRetorno()">Abrir o app aqui</button>`}</div>`}
 function continuarRetorno(){S.ret=null;if(S.sess)act(entrarNoApp);else go({scr:S.mod?'entrada':'escolha'})}
 function vSemConfig(){return `<div class="center"><div class="h1">Quase lá</div><p class="mut mt12">O app ainda não foi conectado ao banco de dados. Preencha o arquivo config.js.</p></div>`}
 function vErro(){return `<div class="center"><div class="h1">Ops</div><p class="mut mt12">${esc(S.erro||'Não foi possível carregar.')}</p><button class="btn mt16" style="max-width:260px" onclick="entrarNoApp()">${ic('refresh')}Tentar de novo</button><button class="link mt12" onclick="sair()">Sair da conta</button></div>`}
@@ -471,6 +471,12 @@ function pagarMesSheet(mid){const r=(S.D.mens||[]).find(x=>x.id===mid);if(!r)ret
 function pagarBloco(row){const D=S.D,pix=D.pix;
   if(row&&row.informado_em)return `<div class="info" style="border-style:solid;border-color:rgba(245,180,0,.4)">${ic('clock')}<span><b>Pagamento informado</b> (${esc(row.informado_metodo||'')}) em ${dataHora(row.informado_em)}.<br>Aguardando o professor confirmar o recebimento.</span></div>`;
   let h='';
+  if(online()&&row)return `<div class="card mt12" style="border-color:var(--acc)"><div class="row">${ic('card')}<b>Pagar pelo app</b></div>
+    <p class="mut mt8" style="font-size:13px">Pix ou cartão de crédito. A confirmação é automática${S.D.sit&&S.D.sit.bloqueio_ativo?' e o app é liberado na hora':''}.</p>
+    <button class="btn mt12" onclick="pagarOnline(${row.id})">${ic('money')}Pagar ${money(row.valor)}</button>
+    <p class="mut tiny mt8">Abre a página segura da InfinitePay. Depois de pagar, volte para o app.</p></div>
+    <button class="link mt12" style="width:100%" onclick="jaPaguei(${row.id})">Já paguei de outro jeito</button>
+    <div class="info">${ic('info')}<span>Também é possível pagar em espécie ao professor responsável, que registra no app.</span></div>`;
   if(pix&&pix.pix_chave)h+=`<div class="card mt12"><div class="row">${ic('money')}<b>Pagar com Pix</b></div>
     <p class="mut mt8" style="font-size:13px">Chave Pix (${/^\d{11}$/.test(pix.pix_chave)?'CPF':'chave'}): <b style="color:#fff">${esc(fmtChave(pix.pix_chave))}</b><br>Favorecido: <b style="color:#fff">${esc(pix.pix_nome||'')}</b></p>
     ${row?`<button class="btn mt12" onclick="copiarPix(${row.id})">${ic('copy')}Copiar Pix copia e cola (${money(row.valor)})</button>`:''}
@@ -488,8 +494,8 @@ function aMensal(){const D=S.D,a=S.aluno,cfg=D.cfg||{dia_vencimento:10};const mi
   const atr=hist.filter(x=>x.status!=='pago'&&x.competencia<mi),totAtr=atr.reduce((t,x)=>t+Number(x.valor),0);
   const blq=bloqueado(),inf=(D.mens||[]).some(x=>x.status!=='pago'&&x.informado_em);
   return `<div class="hello"><small>${MODS[S.mod].nome}</small><h1 class="h1">Mensalidade</h1></div>
-  ${blq?`<div class="card" style="border-color:rgba(255,90,90,.5);background:rgba(255,90,90,.08);margin-bottom:12px"><div class="row">${ic('shield')}<b style="font-size:16px">App bloqueado</b></div><p class="mt8" style="font-size:14px">${inf?'Você informou o pagamento. O app é liberado assim que o professor confirmar o recebimento.':'Sua mensalidade está atrasada. Faça o pagamento abaixo e toque em <b>Já paguei</b>. O app é liberado assim que o professor confirmar.'}</p></div>`:''}
-  ${!blq&&D.sit&&D.sit.bloqueio_ativo&&row&&st==='pendente'?`<div class="info" style="margin:0 0 12px">${ic('info')}<span>Pague até <b>${br(prazoMens(row,cfg))}</b>. Depois disso, o app fica bloqueado até o professor confirmar o pagamento.</span></div>`:''}
+  ${blq?`<div class="card" style="border-color:rgba(255,90,90,.5);background:rgba(255,90,90,.08);margin-bottom:12px"><div class="row">${ic('shield')}<b style="font-size:16px">App bloqueado</b></div><p class="mt8" style="font-size:14px">${inf?'Você informou o pagamento. O app é liberado assim que o professor confirmar o recebimento.':(online()?'Sua mensalidade está atrasada. Pague abaixo pelo app e ele é liberado na hora.':'Sua mensalidade está atrasada. Faça o pagamento abaixo e toque em <b>Já paguei</b>. O app é liberado assim que o professor confirmar.')}</p></div>`:''}
+  ${!blq&&D.sit&&D.sit.bloqueio_ativo&&row&&st==='pendente'?`<div class="info" style="margin:0 0 12px">${ic('info')}<span>Pague até <b>${br(prazoMens(row,cfg))}</b>. Depois disso, o app fica bloqueado até ${online()?'a mensalidade ser paga':'o professor confirmar o pagamento'}.</span></div>`:''}
   <div class="paycard ${st}"><span class="st" style="color:${st==='pago'?'#4ee28a':st==='pendente'?'#ffcc3d':'#ff7a7a'}">${label}</span><div class="big">${row?money(row.valor):'—'}</div><small class="mut">${nomeMes(mi)}/${mi.slice(0,4)} • vencimento ${pad(cfg.dia_vencimento)}/${mi.slice(5,7)}</small>
   ${!row?`<p class="mut tiny mt8">O valor aparece aqui assim que o professor gerar a mensalidade do mês.</p>`:''}
   ${st==='pago'?`<p class="mt12" style="font-size:14px">Pago${row.metodo?' via <b>'+row.metodo+'</b>':''}${row.pago_em?' em '+br(row.pago_em.slice(0,10)):''}.</p>`:''}</div>
@@ -526,7 +532,12 @@ const online=()=>!!(S.D.cfg&&S.D.cfg.infinitepay_handle);
 function pagarOnline(mid){act(async()=>{const r=await sb.functions.invoke('pagamento',{body:{aluno_id:S.aluno.id,mensalidade_id:mid||null}});
   if(r.error){let msg=r.error.message;try{const b=await r.error.context.json();msg=b.erro||msg}catch(e){}throw new Error(msg)}
   const d=r.data||{};if(!d.url)throw new Error(d.erro||'Não foi possível abrir o pagamento.');
-  toast('Abrindo a InfinitePay...');setTimeout(()=>{location.href=d.url},300)})}
+  LS.set('pagando',JSON.stringify({mid:mid||null,t:Date.now()}));toast('Abrindo a InfinitePay...');setTimeout(()=>{location.href=d.url},300)})}
+// voltou da InfinitePay (janela fechada): atualiza a mensalidade e libera o app
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'||S.scr!=='app'||!S.aluno)return;
+  let p=null;try{p=JSON.parse(LS.get('pagando')||'null')}catch(e){}if(!p||Date.now()-p.t>2*3600e3){LS.set('pagando',null);return}
+  act(async()=>{await loadData();const m=p.mid?(S.D.mens||[]).find(x=>x.id===p.mid):null;
+    if(m&&m.status==='pago'){LS.set('pagando',null);closeSheet();toast('Pagamento confirmado! Obrigado.')}render(true)})});
 function aPerfil(){if(S.sub)return backBar('Perfil')+({grad:aGrad,comp:aComp,contrato:aContrato,redes:aRedes,dados:aDados}[S.sub]||aGrad)();
   const a=S.aluno,D=S.D;const pend=(D.comps||[]).filter(c=>c.status==='pendente').length;const ok=contratoOk(a,D.cfg);const ctx=contextos();
   return `<div class="card prof-h"><div class="av">${initials(a.nome)}</div><h2>${esc(a.nome)}</h2><small class="mut">${MODS[S.mod].nome}${a.aluno_desde?' • aluno desde '+br(a.aluno_desde).slice(3):''}</small>${belt(S.mod,a.faixa,a.grau,230)}<b>${faixaNome(S.mod,a.faixa,a.grau)}</b>
@@ -749,7 +760,19 @@ function alunoSheet(id){const a=(S.D.alunos||[]).find(x=>x.id===id),jj=fam(S.mod
   <button class="btn sm ghost mt8" style="width:100%" onclick="histSheet('${a.id}')">${ic('money')}Ver todos os meses</button>
   <hr class="sep"><div class="row" style="justify-content:space-between"><b>Frequência</b><span>${nPres} treino${nPres!==1?'s':''} em ${nomeMes(D.mi).toLowerCase()}</span></div>
   <div class="row mt12" style="justify-content:space-between"><b>Contrato</b>${contratoOk(a,D.cfg)?'<span class="badge b-ok">Aceito</span>':'<span class="badge b-warn">Pendente</span>'}</div>
-  ${a.status==='ativo'?`<button class="btn danger mt16" onclick="setCampo('${a.id}',{status:'inativo'},true)">Inativar aluno</button>`:`<button class="btn ok mt16" onclick="setCampo('${a.id}',{status:'ativo'},true)">Reativar aluno</button>`}`)}
+  ${a.status==='ativo'?`<button class="btn danger mt16" onclick="setCampo('${a.id}',{status:'inativo'},true)">Inativar aluno</button>`:`<button class="btn ok mt16" onclick="setCampo('${a.id}',{status:'ativo'},true)">Reativar aluno</button>`}
+  ${S.role==='resp'?`<button class="btn ghost mt8" style="color:#ff7a7a;border-color:rgba(255,90,90,.45)" onclick="excluirSheet('${a.id}')">${ic('x')}Excluir aluno</button>`:''}`)}
+function excluirSheet(id){const a=(S.D.alunos||[]).find(x=>x.id===id);if(!a)return;const D=S.D;
+  const ab=[...(D.mens||[]).filter(x=>x.aluno_id===id&&x.status!=='pago'),...(D.atr||[]).filter(x=>x.aluno_id===id)];const tot=ab.reduce((t,x)=>t+Number(x.valor),0);
+  openSheet(`<h3>Excluir ${esc(first(a.nome))}?</h3>
+  <p class="mut">Isso apaga <b style="color:#fff">tudo</b> de ${esc(a.nome)} no app: dados pessoais e CPF, mensalidades, presenças, graduações, competições e o acesso ao app. <b style="color:#ff7a7a">Não dá para desfazer.</b></p>
+  ${ab.length?`<div class="warnbox mt12" style="border-color:rgba(255,90,90,.35);background:rgba(255,90,90,.07)">${ic('alert')}<span><b>${ab.length} mensalidade${ab.length>1?'s':''} em aberto</b> (${money(tot)}): ${ab.map(x=>abrev(x.competencia)).join(', ')}. Esse registro também será apagado.</span></div>`:''}
+  <div class="info">${ic('info')}<span>Se ${esc(first(a.nome))} voltar, é só fazer a matrícula de novo. Para guardar o histórico, use <b>Inativar</b> em vez de excluir.</span></div>
+  <button class="btn danger mt12" onclick="excluirAluno('${id}',this)">${ic('x')}Excluir de vez</button>
+  <button class="btn ghost mt8" onclick="alunoSheet('${id}')">Cancelar</button>`)}
+function excluirAluno(id,btn){if(!btn.dataset.c){btn.dataset.c=1;btn.innerHTML=ic('alert')+'Toque de novo para confirmar';setTimeout(()=>{if(btn.isConnected){delete btn.dataset.c;btn.innerHTML=ic('x')+'Excluir de vez'}},4000);return}
+  const a=(S.D.alunos||[]).find(x=>x.id===id);
+  act(async()=>{await q(sb.rpc('excluir_aluno',{p_aluno:id}));closeSheet();await loadData();render(true);toast('Cadastro de '+(a?first(a.nome):'aluno')+' excluído do app')})}
 function gerarSenha(id,btn){if(!btn.dataset.c){btn.dataset.c=1;btn.innerHTML=ic('alert')+'Toque de novo para confirmar';setTimeout(()=>{if(btn.isConnected){delete btn.dataset.c;btn.innerHTML=ic('shield')+'Gerar nova senha'}},4000);return}
   const a=(S.D.alunos||[]).find(x=>x.id===id);
   act(async()=>{const r=await sb.functions.invoke('senha',{body:{aluno_id:id}});
@@ -813,7 +836,8 @@ function gFin(){const D=S.D,cfg=D.cfg||{preco:0,dia_vencimento:10};const M=S.fin
   <label class="lbl">Chave Pix (aparece para os alunos)</label><input class="in sm" id="cf_pix" autocapitalize="none" placeholder="CPF, celular, e-mail ou chave aleatória" value="${esc(cfg.pix_chave?fmtChave(cfg.pix_chave):'')}">
   <div class="gap8"><div style="flex:2"><label class="lbl">Nome do favorecido</label><input class="in sm" id="cf_pixn" value="${esc(cfg.pix_nome||'')}"></div><div style="flex:1"><label class="lbl">Cidade</label><input class="in sm" id="cf_pixc" value="${esc(cfg.pix_cidade||'Belém')}"></div></div>
   <label class="chk"><input type="checkbox" id="cf_blq" ${cfg.bloqueio_atraso?'checked':''}><span><b>Bloquear o app de quem atrasar</b><br><small class="mut">No dia seguinte ao vencimento, o aluno só consegue abrir a Mensalidade. Libera quando você confirmar o pagamento.</small></span></label>
-  ${cfg.infinitepay_handle?`<p class="mut tiny mt8"><b style="color:var(--ok)">Pagamento pelo app ativo.</b></p>`:''}
+  <label class="lbl">InfiniteTag da InfinitePay (pagamento pelo app)</label><input class="in sm" id="cf_tag" autocapitalize="none" autocorrect="off" placeholder="Ex.: $suatag — deixe vazio para não usar" value="${esc(cfg.infinitepay_handle?'$'+cfg.infinitepay_handle:'')}">
+  <p class="mut tiny mt8">${cfg.infinitepay_handle?'<b style="color:var(--ok)">Pagamento pelo app ativo.</b> O aluno paga com Pix ou cartão e a mensalidade é confirmada sozinha.':'Com a InfiniteTag, o aluno paga pelo app (Pix sem taxa ou cartão) e a mensalidade é confirmada sozinha. No app da InfinitePay, ative o <b>Checkout integrado</b>.'}</p>
   <button class="btn sm mt12" style="width:100%" onclick="salvarCfg()">Salvar</button><p class="mut tiny mt8">O valor padrão vale para quem não tem valor próprio, a partir das próximas mensalidades. Valores com desconto se definem na ficha de cada aluno (Gestão → Alunos).</p></div>`}
 // chave Pix: CPF/CNPJ só números; celular no formato +55...; e-mail e chave aleatória como estão
 function normChave(v){v=String(v||'').trim();if(!v)return '';if(/@/.test(v))return v.toLowerCase();const dg=v.replace(/\D/g,'');
@@ -831,7 +855,7 @@ function confirmarInformado(mid){const m=achaMens(mid);act(async()=>{await q(sb.
 function recusarInformado(mid){act(async()=>{await q(sb.from('mensalidades').update({informado_em:null,informado_metodo:null}).eq('id',mid));avisar('pago_recusado',mid);await loadData();render(true);toast('Aviso removido. O aluno verá a mensalidade em aberto.')})}
 function confirmar(b){if(b.dataset.c){return true}b.dataset.c=1;b.textContent='Desfazer?';b.className='badge b-warn';setTimeout(()=>{if(b.isConnected){delete b.dataset.c;b.textContent='Pago';b.className='badge b-ok'}},3000);return false}
 function salvarCfg(){const p=parseFloat($('#cf_p').value),d=parseInt($('#cf_d').value);if(!(p>=0)||!(d>=1&&d<=28)){toast('Confira valor e dia (1 a 28)',true);return}
-  const tag=(($('#cf_tag')||{}).value||(S.D.cfg||{}).infinitepay_handle||'').trim().replace(/^[$@]/,'').toLowerCase();if(tag&&!/^[a-z0-9_.-]{2,40}$/.test(tag)){toast('InfiniteTag inválida. Use só letras, números, _ ou .',true);return}
+  const tg=$('#cf_tag'),tag=String(tg?tg.value:((S.D.cfg||{}).infinitepay_handle||'')).trim().replace(/^[$@]/,'').toLowerCase();if(tag&&!/^[a-z0-9_.-]{2,40}$/.test(tag)){toast('InfiniteTag inválida. Use só letras, números, _ ou .',true);return}
   const px=normChave(($('#cf_pix')||{}).value||''),pxn=(($('#cf_pixn')||{}).value||'').trim(),pxc=(($('#cf_pixc')||{}).value||'').trim();
   if(px&&!pxn){toast('Informe o nome do favorecido do Pix',true);return}
   act(async()=>{await q(sb.from('config').update({preco:p,dia_vencimento:d,infinitepay_handle:tag||null,pix_chave:px||null,pix_nome:pxn||null,pix_cidade:pxc||null,bloqueio_atraso:!!($('#cf_blq')||{}).checked}).eq('modalidade',S.mod));await loadData();render(true);toast('Configuração salva')})}
