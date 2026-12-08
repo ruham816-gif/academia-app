@@ -399,9 +399,26 @@ function trocaSheet(){const c=S.ctx;const l=[];
    return `<button class="li" style="${on?'border-color:var(--acc)':''}" onclick="trocarPara('${x[0]}','${x[1]}')"><img src="${MODS[x[0]].logo}" style="width:34px;height:34px;object-fit:contain" alt=""><div class="grow">${x[2]}<small>${esc(x[3])}</small></div>${on?'<span class="badge b-ok">Atual</span>':ic('chev')}</button>`}).join('')}</div>
    <button class="btn ghost mt12" onclick="closeSheet();go({scr:'escolha'})">${ic('plus')}Matrícula em outra modalidade</button>`)}
 function contaAlunoSheet(){const c=S.ctx;const outros=c.papeis.length+c.alunos.filter(a=>a.status==='ativo').length>1;
-  openSheet(`<h3>${esc(S.aluno.nome)}</h3><p class="mut">${MODS[S.mod].nome}<br>${esc(S.sess.user.email)}</p>${outros?`<button class="btn ghost mt12" onclick="trocaSheet()">${ic('swap')}Trocar perfil</button>`:''}<div class="mt12"><button class="btn danger" onclick="sair()">${ic('logout')}Sair da conta</button></div>`)}
+  openSheet(`<h3>${esc(S.aluno.nome)}</h3><p class="mut">${MODS[S.mod].nome}<br>${esc(S.sess.user.email)}</p>${outros?`<button class="btn ghost mt12" onclick="trocaSheet()">${ic('swap')}Trocar perfil</button>`:''}<div class="mt12" style="display:grid;gap:8px"><button class="btn ghost" onclick="emailSheet()">${ic('user')}Trocar e-mail de acesso</button><button class="btn ghost" onclick="senhaSheet()">${ic('shield')}Trocar senha</button></div><div class="mt12"><button class="btn danger" onclick="sair()">${ic('logout')}Sair da conta</button></div>`)}
 function contaSheet(){openSheet(`<h3>${esc(S.pname)}</h3><p class="mut">${S.role==='resp'?rotResp(S.mod):'Professor auxiliar'} • ${nomeMod(S.mod)}<br>${esc(S.sess.user.email)}</p>
-  ${instalarCard()}<div class="mt16"><button class="btn danger" onclick="sair()">${ic('logout')}Sair da conta</button></div>`)}
+  <div class="mt12" style="display:grid;gap:8px"><button class="btn ghost" onclick="emailSheet()">${ic('user')}Trocar e-mail de acesso</button><button class="btn ghost" onclick="senhaSheet()">${ic('shield')}Trocar senha</button></div>${instalarCard()}<div class="mt16"><button class="btn danger" onclick="sair()">${ic('logout')}Sair da conta</button></div>`)}
+function emailSheet(){openSheet(`<h3>Trocar e-mail de acesso</h3><p class="mut">E-mail atual: <b style="color:#fff">${esc(S.sess.user.email)}</b><br>O novo e-mail passa a ser usado para entrar no app. Ele não precisa receber mensagens, mas anote para não esquecer.</p>
+  <label class="lbl">Novo e-mail</label><input class="in" id="em_novo" type="email" autocapitalize="none" autocorrect="off" placeholder="nome@exemplo.com">
+  <label class="lbl">Sua senha atual</label><input class="in" id="em_senha" type="password" autocomplete="current-password">
+  <button class="btn mt16" onclick="trocarEmail()">${ic('check')}Trocar e-mail</button><button class="btn ghost mt8" onclick="closeSheet()">Cancelar</button>`)}
+function trocarEmail(){const novo=($('#em_novo').value||'').trim().toLowerCase(),senha=$('#em_senha').value||'';
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(novo))return toast('Digite um e-mail válido',true);if(!senha)return toast('Digite a sua senha atual',true);
+  act(async()=>{const r=await sb.functions.invoke('senha',{body:{acao:'trocar_email',novo_email:novo,senha_atual:senha}});
+    if(r.error){let msg=r.error.message;try{const b=await r.error.context.json();msg=b.erro||msg}catch(e){}throw new Error(msg)}
+    if(!r.data||!r.data.ok)throw new Error((r.data&&r.data.erro)||'Não foi possível trocar o e-mail.');
+    try{const {data}=await sb.auth.refreshSession();if(data&&data.session)S.sess=data.session}catch(e){}
+    if(S.sess&&S.sess.user)S.sess.user.email=novo;if(S.ctx&&S.ctx.perfil)S.ctx.perfil.email=novo;closeSheet();render(true);toast('E-mail trocado. Use '+novo+' para entrar.')})}
+function senhaSheet(){openSheet(`<h3>Trocar senha</h3><p class="mut">Escolha uma senha nova com pelo menos 6 caracteres.</p>
+  <label class="lbl">Nova senha</label><input class="in" id="sn_1" type="password" autocomplete="new-password">
+  <label class="lbl">Repita a nova senha</label><input class="in" id="sn_2" type="password" autocomplete="new-password">
+  <button class="btn mt16" onclick="trocarMinhaSenha()">${ic('check')}Trocar senha</button><button class="btn ghost mt8" onclick="closeSheet()">Cancelar</button>`)}
+function trocarMinhaSenha(){const a=$('#sn_1').value||'',b=$('#sn_2').value||'';if(a.length<6)return toast('A senha precisa ter pelo menos 6 caracteres',true);if(a!==b)return toast('As senhas não são iguais',true);
+  act(async()=>{const {error}=await sb.auth.updateUser({password:a});if(error)throw new Error(/same|different/i.test(error.message)?'A nova senha precisa ser diferente da atual':error.message);closeSheet();toast('Senha trocada')})}
 let deferredPrompt=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e});
 const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone;
 function instalarCard(){if(standalone())return '';const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
